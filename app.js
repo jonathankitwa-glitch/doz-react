@@ -1,15 +1,16 @@
 {
-const $ = id => document.getElementById(id), KEY = 'dozreact.v1', { num } = Calc;
+const $ = id => document.getElementById(id), KEY = 'dozreact.v1', HKEY = 'dozreact.hist', MAX = 10000, { num } = Calc;
 const fmt = x => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 10 ? 2 : x < 1000 ? 1 : 0 }).format(x);
 const hour = t => { const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `à ${h}` : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${h}`; };
 let uid = Date.now();
-const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', at: 0 });
-let st = { v: 2, F: '', fAt: 0, C: '',
-  list: ['NaSH', 'Xanthate', 'Rinkalore', 'Silicate de sodium', 'Moussant'].map(reagent) };
+const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', at: 0, dirty: 0 });
+// Ordre de suivi demandé à l'usine.
+const ORDER = ['NaSH', 'SIBX', 'GD', 'Moussant', 'Rinkalore', 'Xanthate'];
+let st = { v: 3, F: '', fAt: 0, C: '', cAt: 0, cDirty: 0,
+  list: ORDER.map(reagent) };
 // Données de la première version d'essai : tout ramener en g/L et en t/h.
-function upgrade(o) {
-  if (o.v === 2) return o;
+function toV2(o) {
   const txt = x => x > 0 ? String(+x.toFixed(4)).replace('.', ',') : '';
   if (!o.fAt) o.F = '';
   if (num(o.H) !== 1) o.C = txt(num(o.C) / num(o.H));
@@ -18,12 +19,46 @@ function upgrade(o) {
     if (r.unit === 'mm') r.c = txt(num(r.c) * 10 * num(r.d));
     delete r.unit; delete r.d;
   }
-  delete o.H; delete o.tab; o.v = 2;
+  delete o.H; delete o.tab;
+}
+function upgrade(o) {
+  if (!o.v) toV2(o);
+  if (!(o.v >= 3)) {
+    // Ajoute les réactifs manquants et trie une seule fois ; l'ordre choisi ensuite est respecté.
+    const key = r => ORDER.findIndex(n => n.toLowerCase() === r.name.trim().toLowerCase()), rank = r => key(r) < 0 ? ORDER.length : key(r);
+    o.list = o.list.filter(r => r.name !== 'Silicate de sodium' || r.ml || r.s || r.c || r.target);
+    for (const [i, n] of ORDER.entries()) if (!o.list.some(r => key(r) === i)) o.list.push(reagent(n));
+    o.list.sort((x, y) => rank(x) - rank(y));
+    o.v = 3;
+  }
   return o;
 }
 try { const o = JSON.parse(localStorage.getItem(KEY));
   if (o && Array.isArray(o.list)) st = { ...st, ...upgrade(o), list: o.list.map(r => ({ ...reagent(''), ...r })) }; } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
+
+// Historique : du plus ancien au plus récent. « dirty » = heure d'une saisie pas encore enregistrée.
+let hist = [];
+try { const o = JSON.parse(localStorage.getItem(HKEY)); if (Array.isArray(o)) hist = o; } catch {}
+function saveHist() {
+  if (hist.length > MAX) hist = hist.slice(-MAX);
+  try { localStorage.setItem(HKEY, JSON.stringify(hist)); }
+  catch { toast('Mémoire pleine : historique non enregistré', null); }
+}
+function record(except) {
+  const add = [], F = num(st.F), C = num(st.C);
+  for (const r of st.list) {
+    if (!r.dirty || r.id === except) continue;
+    const x = compute(r); if (!(x.dose > 0)) continue;
+    add.push({ i: ++uid, t: r.dirty, k: 'd', n: r.name.trim() || 'Sans nom', ml: num(r.ml), s: num(r.s), c: num(r.c), F, v: x.dose });
+    r.dirty = 0;
+  }
+  if (st.cDirty && except !== 'C' && pos(C) && pos(F) && C <= F) {
+    add.push({ i: ++uid, t: st.cDirty, k: 'p', n: 'Mass pull', C, F, v: Calc.pull(C, F) }); st.cDirty = 0; }
+  if (!add.length) return;
+  hist = hist.concat(add).sort((a, b) => a.t - b.t); saveHist(); save();
+  if (!$('hist').hidden) drawHist();
+}
 
 const pos = v => v > 0;
 function mark(el, v) { el.setAttribute('aria-invalid', v !== null && !pos(v)); }
@@ -73,30 +108,90 @@ function update() {
   n.hidden = !over;
 }
 
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const val = e => fmt(e.v) + (e.k === 'p' ? ' %' : ' g/t');
+const time = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+let shown = 200;
+function view(h) {
+  document.querySelectorAll('.entry').forEach(x => x.hidden = h); $('hist').hidden = !h;
+  $('nav').textContent = h ? 'Retour aux doses' : 'Historique';
+  if (h) { shown = 200; drawHist(); } else update();
+  scrollTo(0, 0);
+}
+function picked() { const f = $('flt').value; return hist.filter(e => !f || e.k + e.n === f).reverse(); }
+function drawHist() {
+  const f = $('flt').value, names = new Map(hist.map(e => [e.k + e.n, e.n]));
+  $('flt').innerHTML = '<option value="">Tout</option>' + [...names].map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
+  $('flt').value = names.has(f) ? f : '';
+  const all = picked(); let day = '', out = '';
+  for (const e of all.slice(0, shown)) {
+    const d = new Date(e.t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (d !== day) out += `<h2>${day = d}</h2>`;
+    out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
+  }
+  $('rows').innerHTML = out || '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>';
+  $('more').hidden = all.length <= shown; $('exp').disabled = !all.length;
+}
+function csv() {
+  const n = x => x === undefined ? '' : String(+x.toFixed(4)).replace('.', ',');
+  // Un nom commençant par = + - @ serait lu comme une formule par Excel.
+  const q = s => '"' + s.replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+  return '\ufeff' + ['Date;Heure;Calcul;Volume (mL);Temps (s);Concentration (g/L);Concentré sec (t/h);Alimentation (t/h);Dose (g/t);Mass pull (%)',
+    ...picked().map(e => [new Date(e.t).toLocaleDateString('fr-FR'), time(e.t), q(e.n), n(e.ml), n(e.s), n(e.c), n(e.C), n(e.F), e.k === 'd' ? n(e.v) : '', e.k === 'p' ? n(e.v) : ''].join(';'))].join('\r\n');
+}
+async function exportCsv() {
+  const file = new File([csv()], 'doz-react-historique.csv', { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+}
+
 let back, timer;
-function toast(msg, before) { back = before; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
+// back : fonction qui annule l'action, ou null s'il n'y a rien à annuler
+function toast(msg, before) { back = before; $('undo').hidden = !before; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
   clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 8000); }
+const undoList = () => { const s = JSON.stringify(st.list); return () => { st.list = JSON.parse(s); commit(); }; };
 const commit = () => { save(); draw(); };
 
 $('list').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return;
   const r = find(e.target); r[k] = e.target.value;
   if (k === 'ml' || k === 's') r.at = Date.now();
+  if (k === 'ml' || k === 's' || k === 'c') r.dirty = Date.now();
   save(); update(); });
 $('list').addEventListener('click', e => { if (!e.target.matches('.del')) return;
-  const r = find(e.target), b = JSON.stringify(st.list); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, b); });
+  record(); const r = find(e.target), b = undoList(); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, b); });
 document.addEventListener('focusin', e => { if (e.target.inputMode === 'decimal') setTimeout(() => e.target.select?.(), 0); });
 $('F').oninput = e => { st.F = e.target.value; st.fAt = Date.now(); save(); update(); };
 $('ok').onclick = () => { st.fAt = Date.now(); save(); update(); };
-$('C').oninput = e => { st.C = e.target.value; save(); update(); };
+$('C').oninput = e => { st.C = e.target.value; st.cAt = st.cDirty = Date.now(); save(); update(); };
 $('add').onclick = () => { const r = reagent(''); st.list.push(r); commit(); $('name' + r.id).focus(); };
-$('clr').onclick = () => { const b = JSON.stringify(st.list); st.list.forEach(r => { r.ml = ''; r.at = 0; }); commit(); scrollTo(0, 0); toast('Volumes effacés', b); };
-$('undo').onclick = () => { st.list = JSON.parse(back); commit(); $('toast').hidden = true; };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+$('clr').onclick = () => { record(); const b = undoList(); st.list.forEach(r => { r.ml = ''; r.at = r.dirty = 0; }); commit(); scrollTo(0, 0); toast('Volumes effacés', b); };
+$('undo').onclick = () => { $('toast').hidden = true; back?.(); };
+// Un calcul est enregistré 3 s après la fin de la saisie, ou dès qu'on passe à un autre réactif.
+let wait;
+document.addEventListener('focusin', e => { if (e.target.inputMode !== 'decimal') return;
+  clearTimeout(wait); const a = e.target.closest('article');
+  if (a) record(Number(a.dataset.id)); else if (e.target.id === 'C') record('C'); });
+document.addEventListener('focusout', () => { clearTimeout(wait); wait = setTimeout(() => record(), 3000); });
+// Tonnage modifié : les mesures de moins de 10 min donnent un nouveau calcul.
+$('F').onchange = () => { const now = Date.now(), recent = t => now - t < 6e5;
+  st.list.forEach(r => { if (recent(r.at)) r.dirty = r.dirty || now; }); if (recent(st.cAt)) st.cDirty = st.cDirty || now; save(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) record(); else update(); });
+addEventListener('pagehide', () => record());
+
+$('nav').onclick = () => { record(); view($('hist').hidden); };
+$('flt').onchange = () => { shown = 200; drawHist(); };
+$('more').onclick = () => { shown += 200; drawHist(); };
+$('exp').onclick = exportCsv;
+$('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
+  const x = hist.find(h => h.i === i); hist = hist.filter(h => h !== x); saveHist(); drawHist();
+  toast('Calcul supprimé', () => { hist = hist.concat(x).sort((a, b) => a.t - b.t); saveHist(); drawHist(); }); };
 
 for (const k of ['F', 'C']) $(k).value = st[k];
-save(); draw();
+save(); draw(); record();
 
-const framed = self !== top, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const framed = self !== top; $('exp').hidden = framed;
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 $('inst').hidden = framed || standalone || !/iPhone|iPad/.test(navigator.userAgent);
 if (!framed) { navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
 }
