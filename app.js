@@ -118,7 +118,11 @@ function view(h) {
   if (h) { shown = 200; drawHist(); } else update();
   scrollTo(0, 0);
 }
-function picked() { const f = $('flt').value; return hist.filter(e => !f || e.k + e.n === f).reverse(); }
+function picked() {
+  const f = $('flt').value, n = Number($('per').value), d = new Date();
+  const from = n ? new Date(d.getFullYear(), d.getMonth(), d.getDate() - n + 1).getTime() : 0;
+  return hist.filter(e => e.t >= from && (!f || e.k + e.n === f)).reverse();
+}
 function drawHist() {
   const f = $('flt').value, names = new Map(hist.map(e => [e.k + e.n, e.n]));
   $('flt').innerHTML = '<option value="">Tout</option>' + [...names].map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
@@ -129,26 +133,39 @@ function drawHist() {
     if (d !== day) out += `<h2>${day = d}</h2>`;
     out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
   }
-  $('rows').innerHTML = out || '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>';
-  $('more').hidden = all.length <= shown; $('exp').disabled = !all.length;
+  $('rows').innerHTML = out || (hist.length ? '<p class="card">Aucun calcul dans cette sélection.</p>' : '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>');
+  $('more').hidden = all.length <= shown; document.querySelectorAll('[data-x]').forEach(b => b.disabled = !all.length);
 }
-function csv() {
-  const n = x => x === undefined ? '' : String(+x.toFixed(4)).replace('.', ',');
-  // Un nom commençant par = + - @ serait lu comme une formule par Excel.
-  const q = s => '"' + s.replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
-  return '\ufeff' + ['Date;Heure;Calcul;Volume (mL);Temps (s);Concentration (g/L);Concentré sec (t/h);Alimentation (t/h);Dose (g/t);Mass pull (%)',
-    ...picked().map(e => [new Date(e.t).toLocaleDateString('fr-FR'), time(e.t), q(e.n), n(e.ml), n(e.s), n(e.c), n(e.C), n(e.F), e.k === 'd' ? n(e.v) : '', e.k === 'p' ? n(e.v) : ''].join(';'))].join('\r\n');
+const label = id => $(id).selectedOptions[0].textContent;
+async function exportAs(kind) {
+  const rows = picked().reverse(), d = new Date(), p = x => String(x).padStart(2, '0');
+  const info = `Calculs : ${label('flt')}. Période : ${label('per')}. Exporté le ${d.toLocaleDateString('fr-FR')} à ${time(d)}.`;
+  const base = `doz-react-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  let files;
+  try {
+    if (kind === 'pdf') files = [new File([Export.pdf(rows, info)], base + '.pdf', { type: 'application/pdf' })];
+    else if (kind === 'xlsx') files = [new File([Export.xlsx(rows)], base + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })];
+    else {
+      const imgs = await Export.png(rows, info);
+      if (!imgs) return toast(`Trop de calculs pour des images (${Export.MAXIMG} pages au plus). Réduisez la période ou choisissez PDF.`, null);
+      files = imgs.map((b, i) => new File([b], base + (imgs.length > 1 ? `-${i + 1}` : '') + '.png', { type: 'image/png' }));
+    }
+  } catch { return toast('Le fichier n’a pas pu être créé. Réduisez la période et réessayez.', null); }
+  deliver(files);
 }
-async function exportCsv() {
-  const file = new File([csv()], 'doz-react-historique.csv', { type: 'text/csv' });
-  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+async function deliver(files) {
+  if (navigator.canShare?.({ files })) {
+    try { await navigator.share({ files }); } catch (e) {
+      // iOS refuse le partage si la préparation a été trop longue : il faut un nouveau toucher.
+      if (e.name !== 'AbortError') toast('Fichier prêt', () => deliver(files), 'Partager'); }
+    return;
+  }
+  for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 }
 
 let back, timer;
 // back : fonction qui annule l'action, ou null s'il n'y a rien à annuler
-function toast(msg, before) { back = before; $('undo').hidden = !before; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
+function toast(msg, before, action = 'Annuler') { back = before; $('undo').hidden = !before; $('undo').textContent = action; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
   clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 8000); }
 const undoList = () => { const s = JSON.stringify(st.list); return () => { st.list = JSON.parse(s); commit(); }; };
 const commit = () => { save(); draw(); };
@@ -180,9 +197,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) recor
 addEventListener('pagehide', () => record());
 
 $('nav').onclick = () => { record(); view($('hist').hidden); };
-$('flt').onchange = () => { shown = 200; drawHist(); };
+$('flt').onchange = $('per').onchange = () => { shown = 200; drawHist(); };
 $('more').onclick = () => { shown += 200; drawHist(); };
-$('exp').onclick = exportCsv;
+$('exp').onclick = e => { if (e.target.dataset.x) exportAs(e.target.dataset.x); };
 $('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
   const x = hist.find(h => h.i === i); hist = hist.filter(h => h !== x); saveHist(); drawHist();
   toast('Calcul supprimé', () => { hist = hist.concat(x).sort((a, b) => a.t - b.t); saveHist(); drawHist(); }); };
