@@ -33,7 +33,7 @@ const Export = (() => {
       const dd = day(e.t), fresh = dd !== d; d = dd;
       if (y + LINE + (fresh ? 28 : 0) > H - 44) { open(); head(fresh ? dd : dd + ' (suite)'); } else if (fresh) head(dd);
       y += LINE - 4;
-      const v = e.k === 'l' ? [hm(e.t), e.n, '', '', '', '', '', unit(e.v, '%')] : [hm(e.t), e.n, unit(e.ml, 'mL'), unit(e.s, 's'), unit(e.c, 'g/L'), unit(e.C, 't/h'), unit(e.F, 't/h'), unit(e.v, e.k === 'p' ? '%' : e.k === 'm' ? e.u : 'g/t')];
+      const v = e.k === 'l' ? [hm(e.t), e.n, '', '', '', '', '', unit(e.v, '%')] : [hm(e.t), e.n, unit(e.ml, 'mL'), unit(e.s, 's'), unit(e.c, 'g/L'), unit(e.C, 't/h'), unit(e.F, 't/h'), (e.u === 'mV' ? '-' : '') + unit(e.v, e.k === 'p' ? '%' : e.k === 'm' ? e.u : 'g/t')];
       v.forEach((s, i) => text(s, COLS[i][1], i === 7 ? 10 : 9, i === 7 ? DOSE : INK, i === 1 || i === 7, (COLS[i + 1]?.[1] ?? W - M + 4) - COLS[i][1] - 4));
       if (e.k === 'l') text(`Alimentation ${n(e.f)} %, concentré ${n(e.c)} %` + (e.r === undefined ? ', par le mass pull' : `, rejets ${n(e.r)} %`), 196, 9, INK, false, 296);
       y += 4; rect(M, y, W - 2 * M, .5, RULE);
@@ -87,7 +87,7 @@ const Export = (() => {
         put(`Tonnage ${n(o.F)} t/h`, IW - PAD, yy + 27, 17, INK, true, true);
         c.fillStyle = INK; c.fillRect(PAD, yy + 38, IW - 2 * PAD, 1.5);
         o.rows.forEach((r, j) => { const b = yy + 42 + 32 * j;
-          const v = n(r.v) + (r.k === 'd' ? ' g/t' : r.k === 'm' ? ' ' + r.u : ' %'); put(v, IW - PAD, b + 22, 18, DOSE, true, true);
+          const v = (r.u === 'mV' ? '-' : '') + n(r.v) + (r.k === 'd' ? ' g/t' : r.k === 'm' ? ' ' + r.u : ' %'); put(v, IW - PAD, b + 22, 18, DOSE, true, true);
           put(fit(r.n, 16, false, IW - 2 * PAD - 130), PAD, b + 22, 16, INK, false);
           c.fillStyle = RULE; c.fillRect(PAD, b + 31, IW - 2 * PAD, 1); });
       }
@@ -117,7 +117,7 @@ const Export = (() => {
     const head = ['Date', 'Heure', 'Calcul', 'Volume (mL)', 'Temps (s)', 'Concentration (g/L)', 'Concentré sec (t/h)', 'Alimentation (t/h)', 'Dose (g/t)', 'Mass pull (%)', 'Teneur alim. (%)', 'Teneur conc. (%)', 'Teneur rejets (%)', 'Récupération ou dépression (%)', 'ORP (mV)', 'Dolomite alim. (%)'];
     const body = rows.map(e => { const d = new Date(e.t), date = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569;
       return '<row>' + num(date, 2) + num((d.getHours() * 60 + d.getMinutes()) / 1440, 3) + str(e.n, 0) + [e.ml, e.s, e.k === 'l' ? undefined : e.c, e.C, e.F].map(x => num(x, 0)).join('')
-        + num(e.k === 'd' ? e.v : undefined, 4) + num(e.k === 'p' ? e.v : undefined, 4) + (e.k === 'l' ? num(e.f, 0) + num(e.c, 0) + num(e.r, 0) + num(e.v, 4) : '<c/><c/><c/><c/>') + (e.k === 'm' ? (e.u === 'mV' ? num(e.v, 0) : '<c/>' + num(e.v, 0)) : '') + '</row>'; }).join('');
+        + num(e.k === 'd' ? e.v : undefined, 4) + num(e.k === 'p' ? e.v : undefined, 4) + (e.k === 'l' ? num(e.f, 0) + num(e.c, 0) + num(e.r, 0) + num(e.v, 4) : '<c/><c/><c/><c/>') + (e.k === 'm' ? (e.u === 'mV' ? num(-e.v, 0) : '<c/>' + num(e.v, 0)) : '') + '</row>'; }).join('');
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = 'http://schemas.openxmlformats.org/', S = `xmlns="${NS}spreadsheetml/2006/main"`, R = `${NS}officeDocument/2006/relationships`, T = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
     return zip([
       ['[Content_Types].xml', `${X}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${T}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}styles+xml"/></Types>`],

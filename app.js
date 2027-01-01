@@ -140,24 +140,27 @@ const hh = t => String(new Date(t).getHours()).padStart(2, '0') + 'h00';
 const METALS = ['Cu', 'Co'], GANGUE = ['Dol', 'CaO', 'MgO'], NAME = m => m === 'Dol' ? 'dolomite' : m, ALL = [...METALS, ...GANGUE];
 // Sélectivité d'une tournée : récupération Cu moins la part de dolomite entraînée au concentré.
 // Marqueur : le plus souvent analysé ; à égalité dolomite, puis MgO, puis CaO (la calcite apporte aussi du CaO).
+// L'ORP est négatif à l'usine. Il est saisi et gardé sans signe (le clavier de l'iPhone n'a pas de « - »), et affiché avec.
+// Plus de NaSH = ORP plus négatif = valeur sans signe plus grande.
+const mv = v => '−' + fmt(v);
 // Carreau du bas : ORP, lien avec le NaSH, dolomite à l'entrée.
 const isNash = n => /^na(sh|hs)$/i.test(n.replace(/\s/g, '')), isDep = n => /dolomite/i.test(n) && /d[ée]pr/i.test(n);
 function orpState() {
   const [lo, hi] = band(), hours = Calc.rounds(hist), orp = new Map(), nash = new Map();
   for (const e of hist) { if (e.k === 'm' && e.n === 'ORP') orp.set(hours.get(e), e.v); if (e.k === 'd' && isNash(e.n)) nash.set(hours.get(e), e.v); }
   const r = st.list.find(x => isNash(x.name)), dose = r ? compute(r).dose : null, range = Calc.nashRange(orp, nash, lo, hi);
-  const side = v => v < lo ? 'sous la consigne' : v > hi ? 'au-dessus de la consigne' : 'dans la consigne', O = num(st.ORP), ok = pos(O) && O <= 1000;
+  const side = v => v < lo ? 'pas assez négatif' : v > hi ? 'trop négatif' : 'dans la consigne', O = num(st.ORP), ok = pos(O) && O <= 1000;
   const inside = range && dose > 0 && dose >= range.low * .98 && dose <= range.high * 1.02;
   const nashText = range ? `NaSH ${fmt(range.low)} à ${fmt(range.high)} g/t quand l’ORP était dans la consigne (${range.n} tournées)` + (dose > 0 ? `. Dose actuelle ${fmt(dose)} g/t\u00a0: ${inside ? 'dans cette plage' : 'hors de cette plage'}` : '') : '';
-  return { lo, hi, O: ok ? O : null, side: ok ? side(O) : '', out: ok && (O < lo || O > hi), fresh: ok && Date.now() - st.oAt < 864e5, nashText };
+  return { lo, hi, todo: !ok ? '' : O < lo ? 'augmentez le NaSH' : O > hi ? 'baissez le NaSH' : '', O: ok ? O : null, side: ok ? side(O) : '', out: ok && (O < lo || O > hi), fresh: ok && Date.now() - st.oAt < 864e5, nashText };
 }
 function sulf() {
   const s = orpState(), O = num(st.ORP), D = num(st.dol), F = num(st.F), w = s.hi - s.lo, u = document.querySelector('.scale u');
   mark($('ORP'), O > 1000 ? NaN : O); mark($('dol'), D > 100 ? NaN : D); mark($('lo'), num(st.lo)); mark($('hi'), num(st.hi) <= num(st.lo) ? NaN : num(st.hi));
-  $('orpv').textContent = s.O === null ? '–' : fmt(s.O); u.hidden = s.O === null;
+  $('orpv').textContent = s.O === null ? '–' : mv(s.O); u.hidden = s.O === null;
   if (s.O !== null) u.style.left = Math.min(98, Math.max(2, (s.O - s.lo + w) / (3 * w) * 100)) + '%';
   $('orpn').className = 'note' + (s.out ? ' bad' : '');
-  $('orpn').textContent = s.O === null ? `Consigne : ${fmt(s.lo)} à ${fmt(s.hi)} mV. La saisie de l’ORP est facultative.` : `ORP ${s.side} (${fmt(s.lo)} à ${fmt(s.hi)} mV)${st.oAt ? ', saisi ' + hour(st.oAt) : ''}.` + (s.out ? ' Vérifiez la dose de NaSH.' : '');
+  $('orpn').textContent = s.O === null ? `Consigne : ${mv(s.lo)} à ${mv(s.hi)} mV. La saisie de l’ORP est facultative.` : `ORP ${s.side} (consigne ${mv(s.lo)} à ${mv(s.hi)} mV)${st.oAt ? ', saisi ' + hour(st.oAt) : ''}.` + (s.out ? ` ${s.todo[0].toUpperCase() + s.todo.slice(1)}.` : '');
   $('nashn').hidden = !s.nashText; $('nashn').textContent = s.nashText + '.';
   const ok = pos(D) && D <= 100, dep = st.list.find(r => isDep(r.name)), v = dep ? compute(dep).dose : null;
   $('doln').hidden = !ok || !pos(F);
@@ -165,7 +168,7 @@ function sulf() {
 }
 function orpLine() {
   const s = orpState();
-  return s.fresh ? `ORP ${fmt(s.O)} mV ${hour(st.oAt)}, ${s.side} (${fmt(s.lo)} à ${fmt(s.hi)} mV)${s.out ? ' : vérifiez le NaSH' : ''}` : `Consigne ORP : ${fmt(s.lo)} à ${fmt(s.hi)} mV` + (s.nashText ? `. ${s.nashText}` : '');
+  return s.fresh ? `ORP ${mv(s.O)} mV ${hour(st.oAt)}, ${s.side} (consigne ${mv(s.lo)} à ${mv(s.hi)} mV)${s.out ? ' : ' + s.todo : ''}` : `Consigne ORP : ${mv(s.lo)} à ${mv(s.hi)} mV` + (s.nashText ? `. ${s.nashText}` : '');
 }
 function selectivity() {
   const at = m => new Map(hist.filter(e => e.k === 'l' && e.m === m).map(e => [e.t, e])), cu = at('Cu');
@@ -264,7 +267,7 @@ function tick() {
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const grades = e => `Alim. ${fmt(e.f)} %, conc. ${fmt(e.c)} %` + (e.r === undefined ? ', par le mass pull' : `, rejets ${fmt(e.r)} %`);
-const val = e => fmt(e.v) + (e.k === 'd' ? ' g/t' : e.k === 'm' ? ' ' + e.u : ' %');
+const val = e => (e.u === 'mV' ? mv(e.v) : fmt(e.v)) + (e.k === 'd' ? ' g/t' : e.k === 'm' ? ' ' + e.u : ' %');
 const time = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 let shown = 200;
 function view(h) {
@@ -287,7 +290,7 @@ function drawHist() {
   for (const e of all.slice(0, shown)) {
     const d = new Date(e.t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     if (d !== day) out += `<h2>${day = d}</h2>`;
-    out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'm' ? (e.lo ? `Consigne ${fmt(e.lo)} à ${fmt(e.hi)} mV` : 'À l’entrée') : e.k === 'l' ? grades(e) : e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
+    out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'm' ? (e.lo ? `Consigne ${mv(e.lo)} à ${mv(e.hi)} mV` : 'À l’entrée') : e.k === 'l' ? grades(e) : e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
   }
   $('rows').innerHTML = out || (hist.length ? '<p class="card">Aucun calcul dans cette sélection.</p>' : '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>');
   $('more').hidden = all.length <= shown; document.querySelectorAll('[data-x]').forEach(b => b.disabled = !all.length);
@@ -342,7 +345,7 @@ document.addEventListener('focusin', e => { if (e.target.inputMode === 'decimal'
 $('F').oninput = e => { st.F = e.target.value; st.fAt = Date.now(); save(); update(); };
 $('ok').onclick = () => { st.fAt = Date.now(); save(); update(); };
 $('C').oninput = e => { st.C = e.target.value; st.cAt = st.cDirty = Date.now(); save(); update(); };
-for (const k of ['ORP', 'dol', 'lo', 'hi']) { $(k).inputMode = 'decimal'; $(k).autocomplete = 'off'; $(k).value = st[k]; $(k).oninput = e => { st[k] = e.target.value;
+for (const k of ['ORP', 'dol', 'lo', 'hi']) { $(k).inputMode = 'decimal'; $(k).autocomplete = 'off'; $(k).value = st[k]; $(k).oninput = e => { st[k] = e.target.value.replace(/^\s*[-−–]/, '');
   if (k === 'ORP') st.oAt = st.oDirty = Date.now(); if (k === 'dol') st.dDirty = Date.now(); save(); update(); }; }
 for (const k of LABF) { $(k).inputMode = 'decimal'; $(k).autocomplete = 'off'; $(k).oninput = e => { st.lab[k] = e.target.value; save(); lab(); }; }
 $('LT').onchange = e => { st.lab.t = e.target.value;

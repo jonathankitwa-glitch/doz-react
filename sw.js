@@ -1,5 +1,5 @@
 // Hors ligne : sert la copie locale, puis la rafraîchit en arrière-plan quand il y a du réseau.
-const CACHE = 'dozreact-9', FILES = ['./', 'index.html', 'calc.js', 'learn.js', 'export.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'dozreact-10', FILES = ['./', 'index.html', 'calc.js', 'learn.js', 'export.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('dozreact-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
