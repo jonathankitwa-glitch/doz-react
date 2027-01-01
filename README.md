@@ -5,4 +5,6 @@ Application pour iPhone, gratuite et utilisable hors ligne. Elle calcule les dos
 - Dose (g/t) = volume (mL) ÷ temps (s) × 3,6 × concentration (g/L) ÷ tonnage alimenté (t/h)
 - Mass pull (%) = concentré sec (t/h) ÷ tonnage alimenté (t/h) × 100
 
+- Récupération (%) = c × (f − r) ÷ (f × (c − r)) × 100, avec les teneurs d’alimentation f, de concentré c et de rejets r
+
 Les données saisies restent sur le téléphone. Après une modification, changez le numéro de `CACHE` dans `sw.js`.

@@ -33,8 +33,9 @@ const Export = (() => {
       const dd = day(e.t), fresh = dd !== d; d = dd;
       if (y + LINE + (fresh ? 28 : 0) > H - 44) { open(); head(fresh ? dd : dd + ' (suite)'); } else if (fresh) head(dd);
       y += LINE - 4;
-      const v = [hm(e.t), e.n, unit(e.ml, 'mL'), unit(e.s, 's'), unit(e.c, 'g/L'), unit(e.C, 't/h'), unit(e.F, 't/h'), unit(e.v, e.k === 'p' ? '%' : 'g/t')];
+      const v = e.k === 'l' ? [hm(e.t), e.n, '', '', '', '', '', unit(e.v, '%')] : [hm(e.t), e.n, unit(e.ml, 'mL'), unit(e.s, 's'), unit(e.c, 'g/L'), unit(e.C, 't/h'), unit(e.F, 't/h'), unit(e.v, e.k === 'p' ? '%' : 'g/t')];
       v.forEach((s, i) => text(s, COLS[i][1], i === 7 ? 10 : 9, i === 7 ? DOSE : INK, i === 1 || i === 7, (COLS[i + 1]?.[1] ?? W - M + 4) - COLS[i][1] - 4));
+      if (e.k === 'l') text(`Alimentation ${n(e.f)} %, concentré ${n(e.c)} %` + (e.r === undefined ? ', par le mass pull' : `, rejets ${n(e.r)} %`), 196, 9, INK, false, 296);
       y += 4; rect(M, y, W - 2 * M, .5, RULE);
     }
     pages.forEach((q, i) => { p = q; y = H - 20; text(`Page ${i + 1} sur ${pages.length}`, M, 9, MUTE, false); });
@@ -86,7 +87,7 @@ const Export = (() => {
         put(`Tonnage ${n(o.F)} t/h`, IW - PAD, yy + 27, 17, INK, true, true);
         c.fillStyle = INK; c.fillRect(PAD, yy + 38, IW - 2 * PAD, 1.5);
         o.rows.forEach((r, j) => { const b = yy + 42 + 32 * j;
-          const v = n(r.v) + (r.k === 'p' ? ' %' : ' g/t'); put(v, IW - PAD, b + 22, 18, DOSE, true, true);
+          const v = n(r.v) + (r.k === 'd' ? ' g/t' : ' %'); put(v, IW - PAD, b + 22, 18, DOSE, true, true);
           put(fit(r.n, 16, false, IW - 2 * PAD - 130), PAD, b + 22, 16, INK, false);
           c.fillStyle = RULE; c.fillRect(PAD, b + 31, IW - 2 * PAD, 1); });
       }
@@ -113,10 +114,10 @@ const Export = (() => {
   function xlsx(rows) {
     const esc = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
     const str = (s, st) => `<c t="inlineStr" s="${st}"><is><t xml:space="preserve">${esc(s)}</t></is></c>`, num = (x, st) => x === undefined ? '<c/>' : `<c s="${st}"><v>${x}</v></c>`;
-    const head = ['Date', 'Heure', 'Calcul', 'Volume (mL)', 'Temps (s)', 'Concentration (g/L)', 'Concentré sec (t/h)', 'Alimentation (t/h)', 'Dose (g/t)', 'Mass pull (%)'];
+    const head = ['Date', 'Heure', 'Calcul', 'Volume (mL)', 'Temps (s)', 'Concentration (g/L)', 'Concentré sec (t/h)', 'Alimentation (t/h)', 'Dose (g/t)', 'Mass pull (%)', 'Teneur alim. (%)', 'Teneur conc. (%)', 'Teneur rejets (%)', 'Récupération (%)'];
     const body = rows.map(e => { const d = new Date(e.t), date = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569;
-      return '<row>' + num(date, 2) + num((d.getHours() * 60 + d.getMinutes()) / 1440, 3) + str(e.n, 0) + [e.ml, e.s, e.c, e.C, e.F].map(x => num(x, 0)).join('')
-        + num(e.k === 'd' ? e.v : undefined, 4) + num(e.k === 'p' ? e.v : undefined, 4) + '</row>'; }).join('');
+      return '<row>' + num(date, 2) + num((d.getHours() * 60 + d.getMinutes()) / 1440, 3) + str(e.n, 0) + [e.ml, e.s, e.k === 'l' ? undefined : e.c, e.C, e.F].map(x => num(x, 0)).join('')
+        + num(e.k === 'd' ? e.v : undefined, 4) + num(e.k === 'p' ? e.v : undefined, 4) + (e.k === 'l' ? num(e.f, 0) + num(e.c, 0) + num(e.r, 0) + num(e.v, 4) : '') + '</row>'; }).join('');
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = 'http://schemas.openxmlformats.org/', S = `xmlns="${NS}spreadsheetml/2006/main"`, R = `${NS}officeDocument/2006/relationships`, T = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
     return zip([
       ['[Content_Types].xml', `${X}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${T}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}styles+xml"/></Types>`],
@@ -124,7 +125,7 @@ const Export = (() => {
       ['xl/workbook.xml', `${X}<workbook ${S} xmlns:r="${R}"><sheets><sheet name="Historique" sheetId="1" r:id="rId1"/></sheets></workbook>`],
       ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
       ['xl/styles.xml', `${X}<styleSheet ${S}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B3A8F"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="14" applyNumberFormat="1"/><xf numFmtId="20" applyNumberFormat="1"/><xf numFmtId="2" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
-      ['xl/worksheets/sheet1.xml', `${X}<worksheet ${S}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="12" customWidth="1"/><col min="3" max="10" width="20" customWidth="1"/></cols><sheetData><row>${head.map(s => str(s, 1)).join('')}</row>${body}</sheetData><autoFilter ref="A1:J${rows.length + 1}"/></worksheet>`]]);
+      ['xl/worksheets/sheet1.xml', `${X}<worksheet ${S}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="12" customWidth="1"/><col min="3" max="14" width="20" customWidth="1"/></cols><sheetData><row>${head.map(s => str(s, 1)).join('')}</row>${body}</sheetData><autoFilter ref="A1:N${rows.length + 1}"/></worksheet>`]]);
   }
   return { pdf, png, xlsx, MAXIMG };
 })();

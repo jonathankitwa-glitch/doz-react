@@ -41,6 +41,29 @@ const Learn = (() => {
     return { model: best, mae: score[best].mae, expected, low: Math.max(0, expected - 2 * spread), high: expected + 2 * spread,
       odd: Math.abs(off) > 3.5 * spread && Math.abs(off) > .1 * expected, next: f(a, F || cur.F, now), margin: 2 * spread };
   }
-  return { MIN, reagent };
+
+  // Quelle plage de dose va avec les meilleures récupérations ?
+  // points : [{ f, F, R, doses: { nom: g/t } }]. La récupération est d'abord corrigée de la teneur d'alimentation et du tonnage,
+  // puis les mesures sont coupées en trois groupes de dose. Un groupe n'est retenu que si l'écart est net.
+  const MINLAB = 24, SURE = 3.6;
+  function best(points) {
+    const out = [], names = new Set(points.flatMap(p => Object.keys(p.doses)));
+    for (const name of names) {
+      const a = points.filter(p => p.doses[name] > 0).slice(-KEEP); if (a.length < MINLAB) continue;
+      const X = a.map(p => [p.f, p.F]), y = a.map(p => p.R), b = a.map((p, i) => ({ d: p.doses[name], e: y[i] - ridge(X, y, X[i]) })).sort((p, q) => p.d - q.d);
+      const k = Math.floor(b.length / 3), cuts = [[0, k], [k, b.length - k], [b.length - k, b.length]];
+      let top = null;
+      for (const [i, j] of cuts) {
+        if (b[i].d === b[j - 1]?.d && b[0].d === b.at(-1).d) continue; // dose jamais changée : rien à apprendre
+        const g = b.slice(i, j).map(z => z.e), r = [...b.slice(0, i), ...b.slice(j)].map(z => z.e), mg = mean(g), mr = mean(r);
+        const ss = g.reduce((s, x) => s + (x - mg) ** 2, 0) + r.reduce((s, x) => s + (x - mr) ** 2, 0);
+        const t = (mg - mr) / (Math.sqrt(ss / (b.length - 2) * (1 / g.length + 1 / r.length)) || 1e-9);
+        if (t > SURE && mg - mr >= 1 && (!top || t > top.t)) top = { name, low: b[i].d, high: b[j - 1].d, gain: mg - mr, n: b.length, t };
+      }
+      if (top) out.push(top);
+    }
+    return out.sort((p, q) => q.t - p.t);
+  }
+  return { MIN, MINLAB, reagent, best };
 })();
 if (typeof module !== 'undefined') module.exports = Learn;

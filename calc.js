@@ -13,11 +13,17 @@ const Calc = {
   // C et F en t/h
   pull(C, F) { return C / F * 100; },
 
+  // Récupération (%) par la formule des deux produits : teneurs alimentation f, concentré c, rejets r.
+  recovery(f, c, r) { return c * (f - r) / (f * (c - r)) * 100; },
+  // Sans teneur des rejets : par le mass pull (%).
+  recoveryByPull(f, c, pull) { return pull * c / f; },
+
   // Regroupe les calculs en tournées : une pause de plus de 30 min, ou 45 min écoulées, en ouvre une autre.
   // Rend pour chaque calcul l'heure ronde la plus proche du début de sa tournée.
   rounds(hist) {
     const out = new Map(); let start = -Infinity, last = -Infinity, hour = 0;
     for (const e of hist) {
+      if (e.k === 'l') { out.set(e, e.t); continue; } // analyse déjà rattachée à une heure ronde
       if (e.t - last > 30 * 6e4 || e.t - start >= 45 * 6e4) { start = e.t; const d = new Date(e.t + 30 * 6e4); d.setMinutes(0, 0, 0); hour = d.getTime(); }
       last = e.t; out.set(e, hour);
     }
@@ -48,7 +54,7 @@ const Calc = {
     if (q && now - q.t < 24 * H && p.length >= 3) out.push([1, `Mass pull : ${fmt(q.v)} %, moyenne sur 7 jours ${fmt(mean(p))} %`]);
     const top = latest.sort((a, b) => b.v * b.F - a.v * a.F)[0];
     if (top) { const kg = top.v * top.F / 1000; out.push([0, `${top.n} : ${fmt(kg)} kg/h au dernier débit, soit ${fmt(kg * 24 / 1000)} t en 24 h`]); }
-    const z = hist.at(-1);
+    const z = hist.filter(e => e.k !== 'l').at(-1);
     if (z && now - z.t > 2 * H) out.push([2, now - z.t < 48 * H ? `Dernière mesure il y a ${Math.floor((now - z.t) / H)} h` : `Dernière mesure il y a ${Math.floor((now - z.t) / H / 24)} jours`]);
     return out.sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
   }
