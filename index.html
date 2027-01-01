@@ -98,6 +98,16 @@ h2+.row{border-radius:14px 14px 0 0}
 .row strong{font-size:20px;color:var(--dose);white-space:nowrap}
 .row button{height:44px;border:0;background:none;color:var(--mute);font-size:22px}
 .more{width:100%;margin-top:12px}
+#plan{margin-top:0;padding-block:4px}
+#plan[open]{padding-bottom:14px}
+#plan summary{color:var(--ink);font-weight:600}
+.prow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.prow>div+div{text-align:right}
+.prow b,.prow small{display:block}
+.prow small{font-size:14px;color:var(--mute)}
+.prow small.warn{color:var(--bad);font-weight:600}
+.prow strong{font-size:22px;color:var(--dose);white-space:nowrap}
+#go{background:#0b3a8f;border-color:#0b3a8f;color:#fff}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:588px;margin:auto;background:#10182b;color:#fff;border:1px solid #47536f;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between}
 #toast button{min-height:44px;border:0;background:none;color:#ff9a62;font-weight:700;padding:0 12px}
 </style>
@@ -111,6 +121,11 @@ h2+.row{border-radius:14px 14px 0 0}
 </header>
 <main>
   <p class="card" id="inst" hidden>Pour l'installer : touchez Partager, puis « Sur l'écran d'accueil ». Ouvrez-la ensuite depuis l'icône avant de saisir vos données.</p>
+  <details class="card entry" id="plan"><summary id="pt"></summary>
+    <label class="f" for="next">Nouvelle consigne (t/h, sec)<input id="next" inputmode="decimal" autocomplete="off"></label>
+    <p class="note" id="pn"></p><div id="pr"></div><p class="note" id="pm"></p>
+    <button class="btn more" id="go" hidden></button><button class="btn more" id="pend" hidden>Terminé</button>
+  </details>
   <section class="card mass entry">
     <label class="f" for="C">Concentré sec C (t/h)<input id="C" inputmode="decimal" autocomplete="off"></label>
     <div class="out"><div>Mass pull (C / F)</div><div class="dose" id="mp" aria-live="polite"></div></div>

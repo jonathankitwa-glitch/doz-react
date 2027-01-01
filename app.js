@@ -8,7 +8,7 @@ const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', at
 // Ordre de suivi demandé à l'usine.
 const ORDER = ['NaSH', 'SIBX', 'Dolomite depressant', 'Moussant', 'Rinkalore', 'Xanthate'];
 let fromV = 4;
-let st = { v: 4, calm: false, F: '', fAt: 0, C: '', lab: {}, ORP: '', oAt: 0, oDirty: 0, dol: '', dDirty: 0, lo: '300', hi: '350', cAt: 0, cDirty: 0,
+let st = { v: 4, calm: false, F: '', fAt: 0, C: '', lab: {}, ORP: '', oAt: 0, oDirty: 0, dol: '', dDirty: 0, lo: '300', hi: '350', cAt: 0, cDirty: 0, next: '', plan: null,
   list: ORDER.map(reagent) };
 // Données de la première version d'essai : tout ramener en g/L et en t/h.
 function toV2(o) {
@@ -113,7 +113,7 @@ function doubt(r, x) {
   return k >= 2.5 || k <= .4 ? `Très différent de la dernière dose (${fmt(p.v)} g/t). Vérifiez volume, temps, concentration et tonnage.` : '';
 }
 function update() {
-  const F = num(st.F); mark($('F'), F); ring(); sulf();
+  const F = num(st.F); mark($('F'), F); ring(); sulf(); drawPlan();
   const old = Date.now() - st.fAt > 2 * 36e5;
   $('ok').hidden = !old || !pos(F);
   $('askT').textContent = !pos(F) ? 'Saisissez le tonnage alimenté.' : old ? `Toujours ${fmt(F)} t/h ?` : `Tonnage confirmé ${hour(st.fAt)}`;
@@ -125,6 +125,8 @@ function update() {
     const d = x.bad ? '' : doubt(r, x);
     n.className = 'note' + (x.bad || d ? ' bad' : '');
     n.textContent = d || (x.bad ? 'Vérifiez la valeur en rouge : il faut un nombre supérieur à 0.' : (x.miss.length ? 'Il manque : ' + x.miss.join(', ') : `Débit ${fmt(x.flow)} L/h` + (r.at ? `, mesuré ${hour(r.at)}` : '')));
+    const keep = !d && !x.bad && x.miss.join() === 'volume' && active()?.rows.find(y => y.id === r.id);
+    if (keep) n.textContent = `À prélever pour garder ${fmt(keep.v)} g/t : ${vol(volFor(keep, F))} mL en ${fmt(now(keep).s)} s.`;
     a.querySelector('.goal').textContent = x.goal === null ? 'Indique le volume à recueillir pour atteindre cette dose.' : `Réglez à ${fmt(x.goal)} mL en ${fmt(num(r.s))} s.`;
   }
   const C = num(st.C), ok = pos(C) && pos(F), p = ok ? Calc.pull(C, F) : null, over = p > 100, n = $('mpn');
@@ -133,6 +135,57 @@ function update() {
   n.className = 'note' + (over ? ' bad' : '');
   n.textContent = over ? 'Le concentré dépasse l’alimentation. Vérifiez C et le tonnage.' : ok && st.cAt ? `C saisi ${hour(st.cAt)}` : '';
   n.hidden = !n.textContent;
+}
+
+// Changement de consigne de tonnage (t/h sec) : volumes à prélever pour garder les mêmes doses en g/t.
+const DAY = 864e5, vol = x => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 10 ? 2 : x < 100 ? 1 : 0 }).format(x);
+// Plan en cours : valable 24 h, et seulement tant que le tonnage diffère de celui de départ.
+const active = () => st.plan && Date.now() - st.plan.at < DAY && pos(num(st.F)) && num(st.F) !== st.plan.from ? st.plan : null;
+// Temps et concentration du moment s'ils sont saisis, sinon ceux de la mesure de référence.
+const now = y => { const r = st.list.find(r => r.id === y.id), s = num(r?.s), c = num(r?.c); return { r, s: pos(s) ? s : y.s, c: pos(c) ? c : y.c }; };
+const volFor = (y, F) => { const { s, c } = now(y); return Calc.volume(y.v, s, c, F); };
+// Doses de référence au tonnage F : plan en cours d'abord (pas de dérive si la consigne change deux fois), puis mesure affichée, puis dernière mesure enregistrée à ce tonnage.
+function refs(F, live) {
+  const p = active();
+  return st.list.map(r => {
+    const old = p?.rows.find(y => y.id === r.id); if (old) return old;
+    const x = compute(r); if (live && x.dose > 0 && F === num(st.F)) return { id: r.id, v: x.dose, ml: num(r.ml), s: num(r.s), c: num(r.c), F, t: r.at, odd: !!doubt(r, x) };
+    const e = hist.findLast(e => e.k === 'd' && e.n === r.name.trim() && e.F === F && Date.now() - e.t < 7 * DAY);
+    return e && { id: r.id, v: e.v, ml: e.ml, s: e.s, c: e.c, F, t: e.t };
+  }).filter(Boolean);
+}
+function pullRef(F, live) { const p = active(), C = num(st.C);
+  return p?.pull ?? (live && pos(C) && C <= F ? Calc.pull(C, F) : hist.findLast(e => e.k === 'p' && e.F === F && Date.now() - e.t < 7 * DAY)?.v ?? null); }
+function drawPlan() {
+  const F = num(st.F), N = num(st.next), p = active(), ask = st.next !== '', to = ask ? N : F;
+  mark($('next'), N);
+  const ready = ask ? pos(N) && pos(F) && N !== F : !!p, rows = !ready ? [] : ask ? refs(F, true) : p.rows.filter(y => now(y).r);
+  const from = p ? p.from : F, k = ready ? to / from : 1;
+  $('pt').textContent = p ? `Tonnage passé de ${fmt(p.from)} à ${fmt(F)} t/h` : 'Changer la consigne de tonnage';
+  $('pn').className = 'note' + (ask && (N !== null && !pos(N) || ready && (k > 2 || k < .5)) ? ' bad' : '');
+  $('pn').textContent = !ask && !p ? 'Saisissez la nouvelle consigne : l’app donne le volume de chaque réactif pour garder les mêmes doses.'
+    : ask && !pos(N) ? 'Il faut un nombre supérieur à 0.' : !pos(F) ? 'Saisissez d’abord le tonnage actuel, en haut.' : ask && N === F ? 'C’est déjà le tonnage actuel.'
+    : !rows.length ? `Aucune dose connue à ${fmt(F)} t/h. Saisissez d’abord une mesure.`
+    : k > 2 || k < .5 ? 'Écart de tonnage très grand. Vérifiez la valeur.' : `Volumes à prélever à ${fmt(to)} t/h pour garder les doses de ${fmt(from)} t/h :`;
+  $('pr').innerHTML = rows.map(y => { const { r, s } = now(y), x = compute(r), done = !ask && r.at > p.at && x.dose > 0, gap = done ? (x.dose / y.v - 1) * 100 : 0;
+    const say = !done ? `${fmt(y.v)} g/t, avant ${vol(y.ml)} mL en ${fmt(y.s)} s` + (Date.now() - y.t > 2 * 36e5 ? `, mesuré ${hour(y.t)}` : '') + (y.odd ? '. Mesure à vérifier' : '')
+      : Math.abs(gap) <= 5 ? `✓ Réglé : ${fmt(x.dose)} g/t pour ${fmt(y.v)}` : `Mesuré ${fmt(x.dose)} g/t pour ${fmt(y.v)} : ${gap > 0 ? 'baissez' : 'augmentez'}`;
+    return `<div class="prow"><div><b>${esc(r.name.trim() || 'Sans nom')}</b><small${done && Math.abs(gap) > 5 || y.odd ? ' class="warn"' : ''}>${say}</small></div><div><strong>${vol(volFor(y, to))} mL</strong><small>en ${fmt(s)} s</small></div></div>`; }).join('');
+  const q = rows.length ? (ask ? pullRef(F, true) : p.pull) : null;
+  $('pm').hidden = !rows.length;
+  $('pm').textContent = (q ? `Concentré attendu au même mass pull (${fmt(q)} %) : ${fmt(q * to / 100)} t/h. ` : '') + (k > 1 ? 'À tonnage plus haut, le minerai reste moins longtemps en flottation : contrôlez l’ORP et la récupération.' : 'Contrôlez ensuite l’ORP et la récupération.');
+  $('go').hidden = !ask || !rows.length; $('go').textContent = `Passer à ${fmt(to)} t/h`;
+  $('pend').hidden = ask || !p;
+}
+function applyPlan() {
+  const F = num(st.F), N = num(st.next); if (!pos(N) || !pos(F) || N === F) return;
+  record(); // les mesures en attente appartiennent à l'ancien tonnage
+  const keep = JSON.stringify(st), p = active(), from = p ? p.from : F, rows = refs(F, true), pull = pullRef(F, true);
+  st.plan = { from, rows, pull, at: Date.now() };
+  st.F = st.next.trim(); st.fAt = Date.now(); st.next = ''; st.C = ''; st.cAt = st.cDirty = 0;
+  st.list.forEach(r => { r.ml = ''; r.at = r.dirty = 0; });
+  const show = () => { for (const k of ['F', 'C', 'next']) $(k).value = st[k]; commit(); tick(); };
+  show(); toast(`Consigne passée à ${fmt(N)} t/h`, () => { st = JSON.parse(keep); show(); });
 }
 
 // Anneau : part de chaque réactif dans le total des doses affichées.
@@ -375,6 +428,9 @@ $('list').addEventListener('click', e => { if (!e.target.matches('.del')) return
   record(); const r = find(e.target), b = undoList(); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, b); });
 document.addEventListener('focusin', e => { if (e.target.inputMode === 'decimal') setTimeout(() => e.target.select?.(), 0); });
 $('F').oninput = e => { st.F = e.target.value; st.fAt = Date.now(); save(); update(); };
+$('next').oninput = e => { st.next = e.target.value; save(); drawPlan(); };
+$('go').onclick = applyPlan;
+$('pend').onclick = () => { const p = st.plan; st.plan = null; save(); update(); $('plan').open = false; toast('Changement de tonnage terminé', () => { st.plan = p; save(); update(); $('plan').open = true; }); };
 $('ok').onclick = () => { st.fAt = Date.now(); save(); update(); };
 $('C').oninput = e => { st.C = e.target.value; st.cAt = st.cDirty = Date.now(); save(); update(); };
 for (const k of ['ORP', 'dol', 'lo', 'hi']) { $(k).inputMode = 'decimal'; $(k).autocomplete = 'off'; $(k).value = st[k]; $(k).oninput = e => { st[k] = e.target.value.replace(/^\s*[-−–]/, '');
@@ -396,8 +452,14 @@ document.addEventListener('focusin', e => { if (e.target.inputMode !== 'decimal'
   if (a) record(Number(a.dataset.id)); else if (['C', 'ORP', 'dol'].includes(e.target.id)) record(e.target.id); });
 document.addEventListener('focusout', () => { clearTimeout(wait); wait = setTimeout(() => record(), 3000); });
 // Tonnage modifié : les mesures de moins de 10 min donnent un nouveau calcul.
-$('F').onchange = () => { const now = Date.now(), recent = t => now - t < 6e5;
-  st.list.forEach(r => { if (recent(r.at)) r.dirty = r.dirty || now; }); if (recent(st.cAt)) st.cDirty = st.cDirty || now; save(); };
+let F0 = null; $('F').addEventListener('focus', () => F0 = num(st.F));
+$('F').onchange = () => { const now = Date.now(), recent = t => now - t < 6e5, N = num(st.F), p = st.plan;
+  // Consigne changée directement en haut : garder les doses enregistrées à l'ancien tonnage comme référence.
+  if (pos(F0) && pos(N) && N !== F0 && N / F0 <= 2 && N / F0 >= .5 && !(p && now - p.at < DAY && N === p.from)) {
+    const live = p && now - p.at < DAY && F0 !== p.from, rows = refs(F0, false), pull = live ? p.pull : pullRef(F0, false);
+    if (rows.length) { st.plan = { from: live ? p.from : F0, rows, pull, at: now }; $('plan').open = true; } }
+  F0 = N;
+  st.list.forEach(r => { if (recent(r.at)) r.dirty = r.dirty || now; }); if (recent(st.cAt)) st.cDirty = st.cDirty || now; save(); update(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) record(); else { update(); tick(); } });
 addEventListener('pagehide', () => record());
 
@@ -415,7 +477,8 @@ $('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
   const x = hist.find(h => h.i === i); hist = hist.filter(h => h !== x); saveHist(); drawHist(); seen = '';
   toast('Calcul supprimé', () => { hist = hist.concat(x).sort((a, b) => a.t - b.t); saveHist(); drawHist(); }); };
 
-for (const k of ['F', 'C']) $(k).value = st[k];
+for (const k of ['F', 'C', 'next']) $(k).value = st[k];
+$('plan').open = !!active();
 fillLab();
 save(); draw(); record(); calm(); tick();
 
