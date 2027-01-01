@@ -97,7 +97,7 @@ function draw() {
       <div class="out" aria-live="polite"><div class="dose"><span class="v"></span> <small>g/t</small></div></div></div>
     <div class="grid">${field(r, 'ml', 'Volume (mL)')}${field(r, 's', 'Temps (s)')}${field(r, 'c', 'Conc. (g/L)')}</div>
     <div class="line"><p class="note"></p><button class="tm">Chronomètre</button></div><div class="chr" hidden></div>
-    <details><summary>Dose visée, prix, suppression</summary>${field(r, 'target', 'Dose visée (g/t)')}<p class="note goal"></p>${field(r, 'price', 'Prix ($ par kg)')}<p class="note">Prix du même produit que celui de la concentration en g/L.</p><button class="btn del">Supprimer ce réactif</button></details>
+    <details><summary>Dose visée, prix, suppression</summary>${field(r, 'target', 'Dose visée (g/t)')}<p class="note goal"></p>${field(r, 'price', 'Prix ($ par kg)')}<p class="note">${refNote(r)}</p>${refPrice(r) ? `<button class="btn more ref">Utiliser ${fmt(refPrice(r).v)} $/kg</button>` : ''}<button class="btn del">Supprimer ce réactif</button></details>
   </article>`).join('');
   for (const el of $('list').querySelectorAll('[data-k]')) el.value = find(el)[el.dataset.k] ?? '';
   drawChr(); update();
@@ -188,13 +188,19 @@ function applyPlan() {
   show(); toast(`Consigne passée à ${fmt(N)} t/h`, () => { st = JSON.parse(keep); show(); });
 }
 
+// Prix repères : valeur moyenne des importations déclarées par la RDC en 2024, transport compris (CIF). Source : ONU Comtrade,
+// codes 283010 (120 439 801 $ pour 102 769 852 kg) et 293090 (63 797 009 $ pour 25 225 408 kg). Ce ne sont pas les prix d'un contrat.
+const REFS = { nash: { v: 1.17, of: 'sulfures de sodium, dont le NaSH' }, xan: { v: 2.53, of: 'produits organo-soufrés, dont les xanthates' } };
+function refPrice(r) { const n = r.name.trim(); return isNash(n) ? REFS.nash : /^sibx$|xanth/i.test(n) ? REFS.xan : null; }
+function refNote(r) { const p = refPrice(r);
+  return (p ? `Repère : ${fmt(p.v)} $/kg, moyenne des importations de la RDC en 2024, transport compris (douanes, ${p.of}). Votre contrat peut être différent.` : 'Aucun prix public fiable pour ce produit. Prenez celui de la facture ou du service des achats.') + ' Le prix doit être celui du produit compté en g/L.'; }
 // Coût des doses affichées, avec les prix saisis.
 const priced = doses => { let sum = 0; for (const [n, v] of doses) { const p = num(st.list.find(r => r.name.trim() === n)?.price); if (!pos(p)) return null; sum += Calc.cost(v, p); } return sum; };
 function drawCost() {
-  const F = num(st.F), d = st.list.map(r => ({ n: r.name.trim() || 'Sans nom', v: compute(r).dose, p: num(r.price) })).filter(x => x.v > 0), ok = d.filter(x => pos(x.p)), no = d.filter(x => !pos(x.p));
+  const F = num(st.F), d = st.list.map(r => ({ n: r.name.trim() || 'Sans nom', v: compute(r).dose, p: num(r.price), ref: refPrice(r)?.v === num(r.price) })).filter(x => x.v > 0), ok = d.filter(x => pos(x.p)), no = d.filter(x => !pos(x.p));
   $('cost').hidden = !ok.length; if (!ok.length) return;
   const sum = ok.reduce((a, x) => a + Calc.cost(x.v, x.p), 0);
-  $('cost').innerHTML = `<b>Coût des réactifs : ${fmt(sum)} $/t, soit ${fmt(sum * F)} $/h</b><small>${ok.map(x => `${esc(x.n)} ${fmt(Calc.cost(x.v, x.p))} $/t`).join(', ')}.${no.length ? ' Non compté, prix manquant : ' + no.map(x => esc(x.n)).join(', ') + '.' : ''}</small>`;
+  $('cost').innerHTML = `<b>Coût des réactifs : ${fmt(sum)} $/t, soit ${fmt(sum * F)} $/h</b><small>${ok.map(x => `${esc(x.n)} ${fmt(Calc.cost(x.v, x.p))} $/t${x.ref ? ' (prix repère)' : ''}`).join(', ')}.${no.length ? ' Non compté, prix manquant : ' + no.map(x => esc(x.n)).join(', ') + '.' : ''}</small>`;
 }
 
 // Chronomètre d'un réactif : un ou plusieurs prélèvements, puis leur moyenne. Gardé si l'app est fermée en route.
@@ -540,6 +546,7 @@ $('list').addEventListener('click', e => { const b = e.target.closest('button');
   if (b.matches('.tm')) { const id = find(b).id; st.chr = st.chr?.id === id ? null : { id, start: 0, rows: [] }; save(); return drawChr(); }
   if (b.dataset.rm) { st.chr.rows.splice(b.dataset.rm, 1); save(); return drawChr(); }
   if (b.matches('.use')) return usePool();
+  if (b.matches('.ref')) { const r = find(b), el = b.closest('article').querySelector('[data-k=price]'); el.value = r.price = String(refPrice(r).v).replace('.', ','); save(); return update(); }
   if (!b.matches('.del')) return;
   record(); const r = find(b), undo = undoList(); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, undo); });
 document.addEventListener('focusin', e => { if (e.target.inputMode === 'decimal') setTimeout(() => e.target.select?.(), 0); });
