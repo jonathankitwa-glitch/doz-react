@@ -11,6 +11,40 @@ const Calc = {
   // Volume à recueillir en s secondes pour obtenir la dose visée
   volume(target, s, gl, F) { return target * F * s / (3.6 * gl); },
   // C et F en t/h
-  pull(C, F) { return C / F * 100; }
+  pull(C, F) { return C / F * 100; },
+
+  // Regroupe les calculs en tournées : une pause de plus de 30 min, ou 45 min écoulées, en ouvre une autre.
+  // Rend pour chaque calcul l'heure ronde la plus proche du début de sa tournée.
+  rounds(hist) {
+    const out = new Map(); let start = -Infinity, last = -Infinity, hour = 0;
+    for (const e of hist) {
+      if (e.t - last > 30 * 6e4 || e.t - start >= 45 * 6e4) { start = e.t; const d = new Date(e.t + 30 * 6e4); d.setMinutes(0, 0, 0); hour = d.getTime(); }
+      last = e.t; out.set(e, hour);
+    }
+    return out;
+  },
+
+  // Constats tirés de l'historique, les plus importants d'abord. Uniquement des faits calculés.
+  insights(hist, list, now, fmt, clock) {
+    const H = 36e5, week = hist.filter(e => now - e.t < 168 * H), out = [], latest = [];
+    const mean = a => a.reduce((s, e) => s + e.v, 0) / a.length, gap = (v, ref) => Math.round((v - ref) / ref * 100);
+    const side = g => `${Math.abs(g)} % ${g > 0 ? 'au-dessus' : 'au-dessous'}`;
+    for (const r of list) {
+      const a = week.filter(e => e.k === 'd' && e.n === r.name.trim()), e = a.pop(), prev = a.at(-1), goal = Calc.num(r.target);
+      if (!e || now - e.t > 24 * H) continue;
+      latest.push(e);
+      const g = goal > 0 ? gap(e.v, goal) : 0, m = a.length >= 5 ? gap(e.v, mean(a)) : 0, c = prev && e.t - prev.t < 24 * H ? gap(e.v, prev.v) : 0;
+      if (Math.abs(g) >= 10) out.push([3, `${e.n} : ${fmt(e.v)} g/t, ${side(g)} de la dose visée (${fmt(goal)} g/t)`]);
+      else if (Math.abs(m) >= 15) out.push([2, `${e.n} : ${fmt(e.v)} g/t, ${side(m)} de sa moyenne sur 7 jours (${fmt(mean(a))} g/t)`]);
+      else if (Math.abs(c) >= 5) out.push([1, `${e.n} en ${c > 0 ? 'hausse' : 'baisse'} de ${Math.abs(c)} % depuis la mesure de ${clock(prev.t)}`]);
+    }
+    const p = week.filter(e => e.k === 'p'), q = p.pop();
+    if (q && now - q.t < 24 * H && p.length >= 3) out.push([1, `Mass pull : ${fmt(q.v)} %, moyenne sur 7 jours ${fmt(mean(p))} %`]);
+    const top = latest.sort((a, b) => b.v * b.F - a.v * a.F)[0];
+    if (top) { const kg = top.v * top.F / 1000; out.push([0, `${top.n} : ${fmt(kg)} kg/h au dernier débit, soit ${fmt(kg * 24 / 1000)} t en 24 h`]); }
+    const z = hist.at(-1);
+    if (z && now - z.t > 2 * H) out.push([2, now - z.t < 48 * H ? `Dernière mesure il y a ${Math.floor((now - z.t) / H)} h` : `Dernière mesure il y a ${Math.floor((now - z.t) / H / 24)} jours`]);
+    return out.sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
+  }
 };
 if (typeof module !== 'undefined') module.exports = Calc;

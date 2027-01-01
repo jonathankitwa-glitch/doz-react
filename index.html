@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Doz React</title>
-<meta name="claude:search" content="Calculateur de doses de réactifs de flottation en grammes par tonne, à partir d'un volume en mL prélevé pendant quelques secondes, de la concentration en g/L et du tonnage alimenté. Le même écran calcule le mass pull (C / F) et un historique garde chaque calcul avec sa date, à exporter en PDF, image ou Excel. En français, bandeau bleu cobalt, gros chiffres cuivre, pensé pour iPhone. Aussi : réactifs, dosage g/t, rendement massique.">
+<meta name="claude:search" content="Calculateur de doses de réactifs de flottation en grammes par tonne, à partir d'un volume en mL prélevé pendant quelques secondes, de la concentration en g/L et du tonnage alimenté. Le même écran calcule le mass pull (C / F) et un historique garde chaque calcul avec sa date, à exporter en PDF, image ou Excel. Un petit anneau montre la part de chaque réactif. En français, bandeau bleu cobalt, gros chiffres cuivre, pensé pour iPhone. Aussi : réactifs, dosage g/t, rendement massique.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,6 +29,17 @@ button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:3px solid #ff9a62;outline-offset:2px}
 .top{display:flex;align-items:center;justify-content:space-between}
+#clk{font-weight:500;margin-left:8px}
+#tick{overflow:hidden;white-space:nowrap;font-size:14px;margin-top:8px;height:22px;line-height:22px}
+#tick span{display:inline-block;padding-left:100%;animation:run 30s linear infinite}
+#tick.stop span{animation-play-state:paused}
+@keyframes run{to{transform:translateX(-100%)}}
+@media(prefers-reduced-motion:reduce){#tick{height:auto;white-space:normal}#tick span{padding:0;animation:none}}
+.main{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#ring{flex:none;width:88px;height:88px;padding:0;border:0;border-radius:50%;background:#fff;margin-top:10px}
+#ring svg{display:block;width:100%}
+#ring text{fill:#10182b;text-anchor:middle;font-weight:700}
+.dot{flex:none;width:12px;height:12px;border-radius:50%;border:1.5px solid #fff;margin-top:12px}
 #nav{min-height:44px;padding:0 16px;border:1.5px solid #fff9;border-radius:12px;background:none;color:#fff;font-weight:600}
 .feed{display:block;margin-top:12px;font-size:15px}
 .val{display:flex;align-items:baseline;gap:8px}
@@ -39,11 +50,12 @@ button{cursor:pointer;touch-action:manipulation}
 .ask button{background:#fff;color:#0b3a8f;border:0;flex:none}
 main{padding-top:14px;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 .card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
-.head{display:flex;justify-content:space-between;align-items:start;gap:10px}
-.name{flex:1;font-size:18px;font-weight:700;border:0;background:none;padding:6px 0;text-overflow:ellipsis}
+.head{display:flex;justify-content:space-between;align-items:start;gap:8px}
+.head .dot+.name{margin-left:-3px}
+.name{flex:1;font-size:16px;font-weight:700;border:0;background:none;padding:6px 0;text-overflow:ellipsis}
 .out{text-align:right;flex:none}
-.dose{font-size:34px;line-height:1.1;font-weight:700;color:var(--dose)}
-.dose small{font-size:16px}
+.dose{font-size:30px;line-height:1.1;font-weight:700;color:var(--dose)}
+.dose small{font-size:15px}
 .grid{display:grid;grid-template-columns:1fr .8fr 1.1fr;align-items:end;gap:8px;margin-top:8px}
 .f{display:block;font-size:14px;color:var(--mute)}
 .f input{display:block;width:100%;height:52px;margin-top:3px;padding:0 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--field);color:var(--ink);font-size:21px;font-weight:600}
@@ -71,15 +83,16 @@ h2+.row{border-radius:14px 14px 0 0}
 .row small,.row time{font-size:14px;color:var(--mute)}
 .row strong{font-size:20px;color:var(--dose);white-space:nowrap}
 .row button{height:44px;border:0;background:none;color:var(--mute);font-size:22px}
-.more{width:100%;margin-top:14px}
+.more{width:100%;margin-top:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:588px;margin:auto;background:#10182b;color:#fff;border:1px solid #47536f;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between}
 #toast button{min-height:44px;border:0;background:none;color:#ff9a62;font-weight:700;padding:0 12px}
 </style>
 </head>
 <body>
 <header>
-  <div class="top"><h1>Doz React</h1><button id="nav">Historique</button></div>
-  <label class="feed entry" for="F">Tonnage alimenté, total des 2 broyeurs<span class="val"><input id="F" inputmode="decimal" autocomplete="off"><span>t/h</span></span></label>
+  <div class="top"><h1>Doz React <time id="clk"></time></h1><button id="nav">Historique</button></div>
+  <div id="tick" class="entry" hidden><span></span></div>
+  <div class="main entry"><label class="feed" for="F">Tonnage des 2 broyeurs<span class="val"><input id="F" inputmode="decimal" autocomplete="off"><span>t/h</span></span></label><button id="ring" hidden></button></div>
   <div class="ask entry"><span id="askT" role="status"></span><button id="ok">Oui, confirmer</button></div>
 </header>
 <main>
@@ -93,6 +106,7 @@ h2+.row{border-radius:14px 14px 0 0}
     <div id="list"></div>
     <div class="act"><button class="btn" id="add">Ajouter un réactif</button><button class="btn" id="clr">Nouvelle tournée</button></div>
     <p class="note">« Nouvelle tournée » efface seulement les volumes. Chaque calcul terminé est gardé dans l'historique, sur ce téléphone.</p>
+    <button class="btn more" id="calm"></button>
   </section>
   <section id="hist" hidden>
     <div class="act"><label class="f" for="flt">Afficher<select id="flt"></select></label><label class="f" for="per">Période<select id="per"><option value="0">Tout</option><option value="1">Aujourd'hui</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option></select></label></div>

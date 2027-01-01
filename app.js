@@ -6,8 +6,9 @@ const hour = t => { const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { h
 let uid = Date.now();
 const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', at: 0, dirty: 0 });
 // Ordre de suivi demandé à l'usine.
-const ORDER = ['NaSH', 'SIBX', 'GD', 'Moussant', 'Rinkalore', 'Xanthate'];
-let st = { v: 3, F: '', fAt: 0, C: '', cAt: 0, cDirty: 0,
+const ORDER = ['NaSH', 'SIBX', 'Dolomite depressant', 'Moussant', 'Rinkalore', 'Xanthate'];
+let fromV = 4;
+let st = { v: 4, calm: false, F: '', fAt: 0, C: '', cAt: 0, cDirty: 0,
   list: ORDER.map(reagent) };
 // Données de la première version d'essai : tout ramener en g/L et en t/h.
 function toV2(o) {
@@ -21,16 +22,19 @@ function toV2(o) {
   }
   delete o.H; delete o.tab;
 }
+const isGD = n => String(n).trim().toUpperCase() === 'GD';
 function upgrade(o) {
+  fromV = o.v || 1;
   if (!o.v) toV2(o);
+  if (fromV < 4) o.list.forEach(r => { if (isGD(r.name)) r.name = 'Dolomite depressant'; });
   if (!(o.v >= 3)) {
     // Ajoute les réactifs manquants et trie une seule fois ; l'ordre choisi ensuite est respecté.
     const key = r => ORDER.findIndex(n => n.toLowerCase() === r.name.trim().toLowerCase()), rank = r => key(r) < 0 ? ORDER.length : key(r);
     o.list = o.list.filter(r => r.name !== 'Silicate de sodium' || r.ml || r.s || r.c || r.target);
     for (const [i, n] of ORDER.entries()) if (!o.list.some(r => key(r) === i)) o.list.push(reagent(n));
     o.list.sort((x, y) => rank(x) - rank(y));
-    o.v = 3;
   }
+  o.v = 4;
   return o;
 }
 try { const o = JSON.parse(localStorage.getItem(KEY));
@@ -40,6 +44,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catc
 // Historique : du plus ancien au plus récent. « dirty » = heure d'une saisie pas encore enregistrée.
 let hist = [];
 try { const o = JSON.parse(localStorage.getItem(HKEY)); if (Array.isArray(o)) hist = o; } catch {}
+if (fromV < 4 && hist.some(e => isGD(e.n))) { hist.forEach(e => { if (isGD(e.n)) e.n = 'Dolomite depressant'; }); saveHist(); }
 function saveHist() {
   if (hist.length > MAX) hist = hist.slice(-MAX);
   try { localStorage.setItem(HKEY, JSON.stringify(hist)); }
@@ -58,6 +63,7 @@ function record(except) {
   if (!add.length) return;
   hist = hist.concat(add).sort((a, b) => a.t - b.t); saveHist(); save();
   if (!$('hist').hidden) drawHist();
+  tick();
 }
 
 const pos = v => v > 0;
@@ -73,9 +79,15 @@ function compute(r) {
 }
 
 const field = (r, k, label) => `<label class="f" for="${k}${r.id}">${label}<input id="${k}${r.id}" data-k="${k}" inputmode="decimal" autocomplete="off"></label>`;
+// Une couleur fixe par réactif (8 au plus, puis gris), reprise par la pastille et l'anneau.
+const HUES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'], GREY = '#8b93a5';
+function paint() { for (const r of st.list) if (!(r.col >= 0)) { const i = HUES.findIndex((_, j) => !st.list.some(x => x.col === j)); r.col = i < 0 ? 99 : i; } }
+const hue = r => HUES[r.col] || GREY;
+
 function draw() {
+  paint();
   $('list').innerHTML = st.list.map(r => `<article class="card" data-id="${Number(r.id)}">
-    <div class="head"><input class="name" id="name${Number(r.id)}" data-k="name" aria-label="Nom du réactif" autocomplete="off" placeholder="Nom du réactif">
+    <div class="head"><i class="dot" style="background:${hue(r)}"></i><input class="name" id="name${Number(r.id)}" data-k="name" aria-label="Nom du réactif" autocomplete="off" placeholder="Nom du réactif">
       <div class="out" aria-live="polite"><div class="dose"><span class="v"></span> <small>g/t</small></div></div></div>
     <div class="grid">${field(r, 'ml', 'Volume (mL)')}${field(r, 's', 'Temps (s)')}${field(r, 'c', 'Conc. (g/L)')}</div>
     <p class="note"></p>
@@ -87,7 +99,7 @@ function draw() {
 const find = el => st.list.find(r => r.id === Number(el.closest('article').dataset.id));
 
 function update() {
-  const F = num(st.F); mark($('F'), F);
+  const F = num(st.F); mark($('F'), F); ring();
   const old = Date.now() - st.fAt > 2 * 36e5;
   $('ok').hidden = !old || !pos(F);
   $('askT').textContent = !pos(F) ? 'Saisissez le tonnage alimenté.' : old ? `Toujours ${fmt(F)} t/h ?` : `Tonnage confirmé ${hour(st.fAt)}`;
@@ -108,6 +120,29 @@ function update() {
   n.hidden = !over;
 }
 
+// Anneau : part de chaque réactif dans le total des doses affichées.
+let shares = '';
+function ring() {
+  const d = st.list.map(r => ({ r, v: compute(r).dose })).filter(x => x.v > 0), sum = d.reduce((s, x) => s + x.v, 0);
+  $('ring').hidden = st.calm || d.length < 2; if ($('ring').hidden) return;
+  const L = 2 * Math.PI * 36; let at = 0;
+  $('ring').innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true">' + d.map(({ r, v }) => { const len = v / sum * L, o = at; at += len;
+    return `<circle cx="50" cy="50" r="36" fill="none" stroke="${hue(r)}" stroke-width="15" stroke-dasharray="${Math.max(len - 2, 1)} ${L}" stroke-dashoffset="${-o}" transform="rotate(-90 50 50)"/>`; }).join('')
+    + `<text x="50" y="51" font-size="16">${fmt(sum >= 100 ? Math.round(sum) : sum)}</text><text x="50" y="64" font-size="12">g/t</text></svg>`;
+  shares = d.map(({ r, v }) => `${r.name.trim() || 'Sans nom'} ${Math.round(v / sum * 100)} %`).join(', ');
+  $('ring').setAttribute('aria-label', `Total ${fmt(sum)} g/t. ${shares}`);
+}
+// Heure et ligne défilante, recalculées sur le téléphone.
+let said = null;
+function tick() {
+  $('clk').textContent = time(Date.now());
+  const s = st.calm ? '' : Calc.insights(hist, st.list, Date.now(), fmt, time).join('   •   ');
+  $('tick').hidden = !s || !$('hist').hidden;
+  if (s === said || $('tick').hidden) return;
+  said = s; const t = $('tick').firstElementChild; t.textContent = s;
+  t.style.animationDuration = Math.max(8, t.offsetWidth / 55) + 's';
+}
+
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const val = e => fmt(e.v) + (e.k === 'p' ? ' %' : ' g/t');
 const time = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -116,6 +151,7 @@ function view(h) {
   document.querySelectorAll('.entry').forEach(x => x.hidden = h); $('hist').hidden = !h;
   $('nav').textContent = h ? 'Retour aux doses' : 'Historique';
   if (h) { shown = 200; drawHist(); } else update();
+  tick();
   scrollTo(0, 0);
 }
 function picked() {
@@ -146,7 +182,12 @@ async function exportAs(kind) {
     if (kind === 'pdf') files = [new File([Export.pdf(rows, info)], base + '.pdf', { type: 'application/pdf' })];
     else if (kind === 'xlsx') files = [new File([Export.xlsx(rows)], base + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })];
     else {
-      const imgs = await Export.png(rows, info);
+      // Une tournée = une heure ronde ; on garde la dernière valeur de chaque réactif.
+      const hours = Calc.rounds(hist), keep = new Map(), groups = new Map();
+      for (const e of rows) keep.set(hours.get(e) + e.k + e.n, e);
+      const rank = e => { const i = st.list.findIndex(r => r.name.trim() === e.n); return e.k === 'p' ? 1e6 : i < 0 ? 1e5 : i; };
+      for (const e of keep.values()) { const t = hours.get(e), id = t + '|' + e.F; if (!groups.has(id)) groups.set(id, { t, F: e.F, rows: [] }); groups.get(id).rows.push(e); }
+      const imgs = await Export.png([...groups.values()].sort((a, b) => a.t - b.t).map(g => ({ ...g, rows: g.rows.sort((a, b) => rank(a) - rank(b)) })));
       if (!imgs) return toast(`Trop de calculs pour des images (${Export.MAXIMG} pages au plus). Réduisez la période ou choisissez PDF.`, null);
       files = imgs.map((b, i) => new File([b], base + (imgs.length > 1 ? `-${i + 1}` : '') + '.png', { type: 'image/png' }));
     }
@@ -193,9 +234,14 @@ document.addEventListener('focusout', () => { clearTimeout(wait); wait = setTime
 // Tonnage modifié : les mesures de moins de 10 min donnent un nouveau calcul.
 $('F').onchange = () => { const now = Date.now(), recent = t => now - t < 6e5;
   st.list.forEach(r => { if (recent(r.at)) r.dirty = r.dirty || now; }); if (recent(st.cAt)) st.cDirty = st.cDirty || now; save(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) record(); else update(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) record(); else { update(); tick(); } });
 addEventListener('pagehide', () => record());
 
+setInterval(() => { if (!document.hidden && $('clk').textContent !== time(Date.now())) tick(); }, 1000);
+$('tick').onclick = () => $('tick').classList.toggle('stop');
+$('ring').onclick = () => toast(shares, null);
+const calm = () => $('calm').textContent = st.calm ? 'Afficher la ligne défilante et le graphique' : 'Masquer la ligne défilante et le graphique';
+$('calm').onclick = () => { st.calm = !st.calm; said = null; save(); calm(); update(); tick(); };
 $('nav').onclick = () => { record(); view($('hist').hidden); };
 $('flt').onchange = $('per').onchange = () => { shown = 200; drawHist(); };
 $('more').onclick = () => { shown += 200; drawHist(); };
@@ -205,7 +251,7 @@ $('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
   toast('Calcul supprimé', () => { hist = hist.concat(x).sort((a, b) => a.t - b.t); saveHist(); drawHist(); }); };
 
 for (const k of ['F', 'C']) $(k).value = st[k];
-save(); draw(); record();
+save(); draw(); record(); calm(); tick();
 
 const framed = self !== top; $('exp').hidden = framed;
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;

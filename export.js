@@ -10,7 +10,7 @@ const Export = (() => {
   const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const bytes = s => new TextEncoder().encode(s);
 
-  // Mise en page commune au PDF et à l'image : liste de pages, chacune une liste de textes et de rectangles.
+  // Mise en page du PDF : liste de pages, chacune une liste de textes et de rectangles.
   const ruler = document.createElement('canvas').getContext('2d');
   function fit(s, size, bold, max) {
     ruler.font = `${bold ? 'bold ' : ''}${size}px Helvetica, Arial, sans-serif`; s = clean(s);
@@ -61,17 +61,35 @@ const Export = (() => {
     return b;
   }
 
-  // Image : une page PNG par page, la dernière coupée sous le contenu.
+  // Image : seulement l'heure ronde de la tournée, le tonnage et les résultats.
+  // groups : [{ t, F, rows: [{ n, v, k }] }]
   const MAXIMG = 10;
-  async function png(rows, info) {
-    const pages = layout(rows, info); if (pages.length > MAXIMG) return null;
-    const out = [], cv = document.createElement('canvas'), g = cv.getContext('2d'), k = 2;
-    for (const p of pages) {
-      const end = Math.max(...p.slice(0, -1).map(o => o.y)), h = p === pages.at(-1) ? Math.min(H, end + 44) : H;
-      cv.width = W * k; cv.height = Math.ceil(h * k); g.scale(k, k); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-      p.at(-1).y = h - 20;
-      for (const o of p) { g.fillStyle = o.color;
-        if (o.s === undefined) g.fillRect(o.x, o.y, o.w, o.h); else { g.font = `${o.bold ? 'bold ' : ''}${o.size}px Helvetica, Arial, sans-serif`; g.fillText(o.s, o.x, o.y); } }
+  async function png(groups) {
+    const IW = 440, PAD = 22, TOP = 58, MAXH = 1100, k = 2, pages = []; let y = Infinity, d = '';
+    for (const g of groups) {
+      const dd = day(g.t), h = 42 + 32 * g.rows.length + 14; let fresh = dd !== d;
+      if (y + h + (fresh ? 34 : 0) > MAXH) { pages.push({ ops: [], h: 0 }); y = TOP; fresh = true; }
+      const q = pages.at(-1); d = dd;
+      if (fresh) { q.ops.push(['day', dd, y]); y += 34; }
+      q.ops.push(['round', g, y]); y += h; q.h = y + 8;
+    }
+    if (pages.length > MAXIMG) return null;
+    const out = [], cv = document.createElement('canvas'), c = cv.getContext('2d');
+    const put = (s, x, yy, size, color, bold, right) => { c.fillStyle = color; c.textAlign = right ? 'right' : 'left'; c.font = `${bold ? 'bold ' : ''}${size}px Helvetica, Arial, sans-serif`; c.fillText(clean(s), x, yy); };
+    for (const [i, p] of pages.entries()) {
+      cv.width = IW * k; cv.height = Math.ceil(p.h * k); c.scale(k, k);
+      c.fillStyle = '#ffffff'; c.fillRect(0, 0, IW, p.h); c.fillStyle = BLUE; c.fillRect(0, 0, IW, 46);
+      put('Doz React', PAD, 30, 18, '#ffffff', true); if (pages.length > 1) put(`${i + 1} / ${pages.length}`, IW - PAD, 30, 14, '#ffffff', false, true);
+      for (const [type, o, yy] of p.ops) {
+        if (type === 'day') { put(o, PAD, yy + 22, 15, MUTE, true); continue; }
+        put(String(new Date(o.t).getHours()).padStart(2, '0') + 'h00', PAD, yy + 28, 24, INK, true);
+        put(`Tonnage ${n(o.F)} t/h`, IW - PAD, yy + 27, 17, INK, true, true);
+        c.fillStyle = INK; c.fillRect(PAD, yy + 38, IW - 2 * PAD, 1.5);
+        o.rows.forEach((r, j) => { const b = yy + 42 + 32 * j;
+          const v = n(r.v) + (r.k === 'p' ? ' %' : ' g/t'); put(v, IW - PAD, b + 22, 18, DOSE, true, true);
+          put(fit(r.n, 16, false, IW - 2 * PAD - 130), PAD, b + 22, 16, INK, false);
+          c.fillStyle = RULE; c.fillRect(PAD, b + 31, IW - 2 * PAD, 1); });
+      }
       out.push(await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('image')), 'image/png')));
     }
     cv.width = cv.height = 0;
