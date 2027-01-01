@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id), KEY = 'dozreact.v1', HKEY = 'dozreact.hist', MAX = 10000, { num } = Calc;
-const fmt = x => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 10 ? 2 : x < 1000 ? 1 : 0 }).format(x);
+const fmt = x => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 1 ? 3 : x < 10 ? 2 : x < 1000 ? 1 : 0 }).format(x);
 const hour = t => { const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `à ${h}` : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${h}`; };
 let uid = Date.now();
@@ -50,23 +50,24 @@ function saveHist() {
   try { localStorage.setItem(HKEY, JSON.stringify(hist)); return true; }
   catch { toast('Mémoire pleine : historique non enregistré', null); return false; }
 }
+if (Calc.stamp(hist)) saveHist();
 // Consigne ORP, toujours dans l'ordre minimum, maximum.
 function band() { const a = num(st.lo), b = num(st.hi); return a > 0 && b > a ? [a, b] : [300, 350]; }
 function record(except) {
-  const add = [], F = num(st.F), C = num(st.C);
+  const add = [], F = num(st.F), C = num(st.C), at = t => Math.max(t, st.fAt); // le calcul date de la dernière donnée saisie, tonnage compris
   for (const r of st.list) {
     if (!r.dirty || r.id === except) continue;
     const x = compute(r); if (!(x.dose > 0)) continue;
-    add.push({ i: ++uid, t: r.dirty, k: 'd', n: r.name.trim() || 'Sans nom', ml: num(r.ml), s: num(r.s), c: num(r.c), F, v: x.dose });
+    add.push({ i: ++uid, t: at(r.dirty), k: 'd', n: r.name.trim() || 'Sans nom', ml: num(r.ml), s: num(r.s), c: num(r.c), F, v: x.dose });
     r.dirty = 0;
   }
   if (st.cDirty && except !== 'C' && pos(C) && pos(F) && C <= F) {
-    add.push({ i: ++uid, t: st.cDirty, k: 'p', n: 'Mass pull', C, F, v: Calc.pull(C, F) }); st.cDirty = 0; }
+    add.push({ i: ++uid, t: at(st.cDirty), k: 'p', n: 'Mass pull', C, F, v: Calc.pull(C, F) }); st.cDirty = 0; }
   const O = num(st.ORP), D = num(st.dol), [lo, hi] = band();
-  if (st.oDirty && except !== 'ORP' && pos(O) && O <= 1000 && pos(F)) { add.push({ i: ++uid, t: st.oDirty, k: 'm', n: 'ORP', u: 'mV', F, v: O, lo, hi }); st.oDirty = 0; }
-  if (st.dDirty && except !== 'dol' && pos(D) && D <= 100 && pos(F)) { add.push({ i: ++uid, t: st.dDirty, k: 'm', n: 'Dolomite alimentation', u: '%', F, v: D }); st.dDirty = 0; }
+  if (st.oDirty && except !== 'ORP' && pos(O) && O <= 1000 && pos(F)) { add.push({ i: ++uid, t: at(st.oDirty), k: 'm', n: 'ORP', u: 'mV', F, v: O, lo, hi }); st.oDirty = 0; }
+  if (st.dDirty && except !== 'dol' && pos(D) && D <= 100 && pos(F)) { add.push({ i: ++uid, t: at(st.dDirty), k: 'm', n: 'Dolomite alimentation', u: '%', F, v: D }); st.dDirty = 0; }
   if (!add.length) return;
-  hist = hist.concat(add).sort((a, b) => a.t - b.t); saveHist(); save();
+  hist = hist.concat(add).sort((a, b) => a.t - b.t); Calc.stamp(hist); saveHist(); save();
   if (!$('hist').hidden) drawHist();
   tick();
 }
@@ -103,6 +104,14 @@ function draw() {
 }
 const find = el => st.list.find(r => r.id === Number(el.closest('article').dataset.id));
 
+// Garde-fou : signale sans bloquer une valeur peu vraisemblable ou un saut par rapport à la dernière dose enregistrée.
+function doubt(r, x) {
+  if (num(r.c) > 1500) return 'Concentration très élevée pour des g/L. Vérifiez.';
+  if (!(x.dose > 0)) return '';
+  let p = null; for (let i = hist.length - 1; i >= 0 && !p; i--) if (hist[i].k === 'd' && hist[i].n === r.name.trim() && (r.dirty || hist[i].t < r.at)) p = hist[i];
+  const k = p ? x.dose / p.v : 1;
+  return k >= 2.5 || k <= .4 ? `Très différent de la dernière dose (${fmt(p.v)} g/t). Vérifiez volume, temps, concentration et tonnage.` : '';
+}
 function update() {
   const F = num(st.F); mark($('F'), F); ring(); sulf();
   const old = Date.now() - st.fAt > 2 * 36e5;
@@ -113,16 +122,17 @@ function update() {
     for (const k of ['s', 'c', 'target']) mark(a.querySelector(`[data-k=${k}]`), num(r[k]));
     a.querySelector('[data-k=ml]').setAttribute('aria-invalid', Number.isNaN(num(r.ml)));
     a.querySelector('.v').textContent = x.dose === null ? '–' : fmt(x.dose);
-    n.className = 'note' + (x.bad ? ' bad' : '');
-    n.textContent = x.bad ? 'Vérifiez la valeur en rouge : il faut un nombre supérieur à 0.' : (x.miss.length ? 'Il manque : ' + x.miss.join(', ') : `Débit ${fmt(x.flow)} L/h` + (r.at ? `, mesuré ${hour(r.at)}` : ''));
+    const d = x.bad ? '' : doubt(r, x);
+    n.className = 'note' + (x.bad || d ? ' bad' : '');
+    n.textContent = d || (x.bad ? 'Vérifiez la valeur en rouge : il faut un nombre supérieur à 0.' : (x.miss.length ? 'Il manque : ' + x.miss.join(', ') : `Débit ${fmt(x.flow)} L/h` + (r.at ? `, mesuré ${hour(r.at)}` : '')));
     a.querySelector('.goal').textContent = x.goal === null ? 'Indique le volume à recueillir pour atteindre cette dose.' : `Réglez à ${fmt(x.goal)} mL en ${fmt(num(r.s))} s.`;
   }
   const C = num(st.C), ok = pos(C) && pos(F), p = ok ? Calc.pull(C, F) : null, over = p > 100, n = $('mpn');
   mark($('C'), C);
   $('mp').textContent = ok && !over ? fmt(p) + ' %' : '– %';
   n.className = 'note' + (over ? ' bad' : '');
-  n.textContent = over ? 'Le concentré dépasse l’alimentation. Vérifiez C et le tonnage.' : '';
-  n.hidden = !over;
+  n.textContent = over ? 'Le concentré dépasse l’alimentation. Vérifiez C et le tonnage.' : ok && st.cAt ? `C saisi ${hour(st.cAt)}` : '';
+  n.hidden = !n.textContent;
 }
 
 // Anneau : part de chaque réactif dans le total des doses affichées.
@@ -132,7 +142,7 @@ function study() {
   const F = num(st.F), now = Date.now(), key = [hist.length, hist.at(-1)?.i, F, new Date(now).getHours()].join();
   if (key === seen) return; seen = key; brain = new Map();
   for (const r of st.list) { const n = r.name.trim(), x = Learn.reagent(hist.filter(e => e.k === 'd' && e.n === n), pos(F) ? F : 0, now); if (x) brain.set(n, x); }
-  tips = ['S', 'Cu', 'Co', 'CaO', 'MgO'].flatMap(m => Learn.best(labPoints(m)).map(t => ({ ...t, m })));
+  tips = ['S', ...ALL].flatMap(m => Learn.best(labPoints(m)).map(t => ({ ...t, m })));
 }
 
 // Laboratoire : teneurs Cu et Co d'une tournée, récupération, et lien avec les doses.
@@ -145,14 +155,18 @@ const METALS = ['Cu', 'Co'], GANGUE = ['Dol', 'CaO', 'MgO'], NAME = m => m === '
 const mv = v => '−' + fmt(v);
 // Carreau du bas : ORP, lien avec le NaSH, dolomite à l'entrée.
 const isNash = n => /^na(sh|hs)$/i.test(n.replace(/\s/g, '')), isDep = n => /dolomite/i.test(n) && /d[ée]pr/i.test(n);
+let pairs = {};
 function orpState() {
-  const [lo, hi] = band(), hours = Calc.rounds(hist), orp = new Map(), nash = new Map();
-  for (const e of hist) { if (e.k === 'm' && e.n === 'ORP') orp.set(hours.get(e), e.v); if (e.k === 'd' && isNash(e.n)) nash.set(hours.get(e), e.v); }
+  if (pairs.of !== hist) { // relu seulement quand l'historique change, pas à chaque touche
+    pairs = { of: hist, orp: new Map(), nash: new Map() };
+    for (const e of hist) { if (e.k === 'm' && e.n === 'ORP') pairs.orp.set(e.h, e.v); if (e.k === 'd' && isNash(e.n)) pairs.nash.set(e.h, e.v); }
+  }
+  const [lo, hi] = band(), { orp, nash } = pairs, stale = Date.now() - st.oAt > 2 * 36e5;
   const r = st.list.find(x => isNash(x.name)), dose = r ? compute(r).dose : null, range = Calc.nashRange(orp, nash, lo, hi);
   const side = v => v < lo ? 'pas assez négatif' : v > hi ? 'trop négatif' : 'dans la consigne', O = num(st.ORP), ok = pos(O) && O <= 1000;
   const inside = range && dose > 0 && dose >= range.low * .98 && dose <= range.high * 1.02;
   const nashText = range ? `NaSH ${fmt(range.low)} à ${fmt(range.high)} g/t quand l’ORP était dans la consigne (${range.n} tournées)` + (dose > 0 ? `. Dose actuelle ${fmt(dose)} g/t\u00a0: ${inside ? 'dans cette plage' : 'hors de cette plage'}` : '') : '';
-  return { lo, hi, todo: !ok ? '' : O < lo ? 'augmentez le NaSH' : O > hi ? 'baissez le NaSH' : '', O: ok ? O : null, side: ok ? side(O) : '', out: ok && (O < lo || O > hi), fresh: ok && Date.now() - st.oAt < 864e5, nashText };
+  return { lo, hi, stale, todo: !ok || stale ? '' : O < lo ? 'augmentez le NaSH' : O > hi ? 'baissez le NaSH' : '', O: ok ? O : null, side: ok ? side(O) : '', out: ok && (O < lo || O > hi), fresh: ok && !stale, nashText };
 }
 function sulf() {
   const s = orpState(), O = num(st.ORP), D = num(st.dol), F = num(st.F), w = s.hi - s.lo, u = document.querySelector('.scale u');
@@ -160,7 +174,7 @@ function sulf() {
   $('orpv').textContent = s.O === null ? '–' : mv(s.O); u.hidden = s.O === null;
   if (s.O !== null) u.style.left = Math.min(98, Math.max(2, (s.O - s.lo + w) / (3 * w) * 100)) + '%';
   $('orpn').className = 'note' + (s.out ? ' bad' : '');
-  $('orpn').textContent = s.O === null ? `Consigne : ${mv(s.lo)} à ${mv(s.hi)} mV. La saisie de l’ORP est facultative.` : `ORP ${s.side} (consigne ${mv(s.lo)} à ${mv(s.hi)} mV)${st.oAt ? ', saisi ' + hour(st.oAt) : ''}.` + (s.out ? ` ${s.todo[0].toUpperCase() + s.todo.slice(1)}.` : '');
+  $('orpn').textContent = s.O === null ? `Consigne : ${mv(s.lo)} à ${mv(s.hi)} mV. La saisie de l’ORP est facultative.` : `ORP ${s.side} (consigne ${mv(s.lo)} à ${mv(s.hi)} mV)${st.oAt ? ', saisi ' + hour(st.oAt) : ''}.` + (s.stale ? ' Mesure de plus de 2 h : reprenez l’ORP avant de régler le NaSH.' : s.out ? ` ${s.todo[0].toUpperCase() + s.todo.slice(1)}.` : '');
   $('nashn').hidden = !s.nashText; $('nashn').textContent = s.nashText + '.';
   const ok = pos(D) && D <= 100, dep = st.list.find(r => isDep(r.name)), v = dep ? compute(dep).dose : null;
   $('doln').hidden = !ok || !pos(F);
@@ -176,10 +190,11 @@ function selectivity() {
   return [...cu.values()].filter(e => g.has(e.t)).map(e => ({ ...e, by, g: g.get(e.t), v: e.v + g.get(e.t).v - 100 }));
 }
 function labPoints(m) {
-  const hours = Calc.rounds(hist), doses = new Map();
-  for (const e of hist) if (e.k === 'd') { const t = hours.get(e); if (!doses.has(t)) doses.set(t, {}); doses.get(t)[e.n] = e.v; }
+  const doses = new Map();
+  for (const e of hist) if (e.k === 'd') { const t = e.h; if (!doses.has(t)) doses.set(t, {}); doses.get(t)[e.n] = e.v; }
   return (m === 'S' ? selectivity() : hist.filter(e => e.k === 'l' && e.m === m)).filter(e => doses.has(e.t)).map(e => ({ t: e.t, e, g: e.g?.f, f: e.f, F: e.F, R: e.v, doses: doses.get(e.t) }));
 }
+const weighed = t => hist.filter(e => e.k === 'p' && e.h === t).at(-1);
 function analyse(m) {
   if (GANGUE.includes(m)) return analyseGangue(m);
   const [f, c, r] = ['f', 'c', 'r'].map(k => num(st.lab[m + k])), t = Number(st.lab.t);
@@ -188,7 +203,7 @@ function analyse(m) {
   if (f === null || c === null) return { bad: 'il manque la teneur ' + (f === null ? 'de l’alimentation.' : 'du concentré.') };
   if (c <= f) return { bad: 'le concentré doit être plus riche que l’alimentation.' };
   if (r !== null) return r >= f ? { bad: 'les rejets doivent être plus pauvres que l’alimentation.' } : { f, c, r, v: Calc.recovery(f, c, r) };
-  const hours = Calc.rounds(hist), p = hist.filter(e => e.k === 'p' && hours.get(e) === t).at(-1);
+  const p = weighed(t);
   if (!p) return { bad: 'ajoutez la teneur des rejets, ou un mass pull pour cette heure.' };
   const v = Calc.recoveryByPull(f, c, p.v);
   return v > 100 ? { bad: 'la récupération dépasse 100 %. Vérifiez les teneurs et le mass pull.' } : { f, c, v };
@@ -199,18 +214,18 @@ function analyseGangue(m) {
   if (own === null && c === null) return { empty: true };
   if ([f, c].some(v => v !== null && (!pos(v) || v > 100))) return { bad: 'les teneurs doivent être entre 0 et 100 %.' };
   if (f === null || c === null) return { bad: 'il manque la teneur ' + (f === null ? 'de l’alimentation.' : 'du concentré.') };
-  // Mass pull mesuré, sinon déduit des trois teneurs Cu (saisies, ou déjà enregistrées pour cette heure).
-  const hours = Calc.rounds(hist), p = hist.filter(e => e.k === 'p' && hours.get(e) === t).at(-1), cu = analyse('Cu');
+  // Même base que la récupération Cu, sinon la sélectivité mélangerait deux bilans : teneurs Cu si les trois sont connues, sinon mass pull pesé.
+  const p = weighed(t), cu = analyse('Cu');
   const q = cu.r ? cu : hist.find(e => e.k === 'l' && e.m === 'Cu' && e.t === t && e.r);
-  const pull = p ? p.v : q ? Calc.pullByGrades(q.f, q.c, q.r) : null;
+  const pull = q ? Calc.pullByGrades(q.f, q.c, q.r) : p ? p.v : null;
   if (pull === null) return { bad: 'il faut un mass pull pour cette heure, ou les trois teneurs Cu.' };
   const v = Calc.depression(f, c, pull);
   return v < 0 ? { bad: `le concentré contiendrait plus de ${NAME(m)} que l’alimentation. Vérifiez les teneurs et le mass pull.` } : { f, c, v, gangue: true };
 }
 let slots = null;
 function lab() {
-  const hours = Calc.rounds(hist), now = Date.now(), done = new Set(hist.filter(e => e.k === 'l').map(e => e.t));
-  const ts = [...new Set(hist.filter(e => e.k !== 'l' && now - e.t < 7 * 864e5).map(e => hours.get(e)))].sort((a, b) => b - a), key = ts.map(t => t + (done.has(t) ? '+' : '')).join();
+  const now = Date.now(), done = new Set(hist.filter(e => e.k === 'l').map(e => e.t));
+  const ts = [...new Set(hist.filter(e => e.k !== 'l' && now - e.t < 7 * 864e5).map(e => e.h))].sort((a, b) => b - a), key = ts.map(t => t + (done.has(t) ? '+' : '')).join();
   if (key !== slots) { slots = key;
     $('LT').innerHTML = '<option value="">' + (ts.length ? 'À choisir' : 'Aucune mesure enregistrée') + '</option>' + ts.map(t => `<option value="${t}">${new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}, ${hh(t)}${done.has(t) ? ' (analysé)' : ''}</option>`).join(''); }
   if (!ts.includes(Number(st.lab.t))) st.lab.t = '';
@@ -222,6 +237,8 @@ function lab() {
   $('LS').disabled = !st.lab.t || !good || bad > 0;
   const cu = analyse('Cu'), by = ['Dol', 'MgO', 'CaO'].find(m => analyse(m).gangue);
   $('Sn').hidden = !(cu.v && by); if (!$('Sn').hidden) $('Sn').textContent = `Sélectivité Cu / ${NAME(by)} : ${fmt(cu.v + analyse(by).v - 100)} points`;
+  const w = weighed(Number(st.lab.t)), g = cu.r ? Calc.pullByGrades(cu.f, cu.c, cu.r) : 0, odd = w && g && Math.abs(w.v - g) > .15 * Math.max(w.v, g);
+  $('WN').hidden = !odd; $('WN').textContent = odd ? `Bilan à vérifier : mass pull pesé ${fmt(w.v)} %, mais ${fmt(g)} % d’après les teneurs Cu.` : '';
   const pts = labPoints('S'), b = pts.reduce((x, y) => !x || y.R > x.R ? y : x, null);
   $('BN').hidden = pts.length < 3;
   if (!$('BN').hidden) $('BN').lastElementChild.textContent = `${new Date(b.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} à ${hh(b.t)} : récupération Cu ${fmt(b.e.v + 100 - b.e.g.v)} %, dépression ${NAME(b.e.by)} ${fmt(b.e.g.v)} %, à ${fmt(b.F)} t/h. Doses en g/t : `
@@ -232,10 +249,10 @@ function lab() {
 }
 const tip = t => `${t.m === 'S' ? 'Meilleur compromis Cu / dolomite vu' : GANGUE.includes(t.m) ? `Meilleure dépression ${NAME(t.m)} vue` : `Meilleure récupération ${t.m} vue`} avec ${t.name} entre ${fmt(t.low)} et ${fmt(t.high)} g/t (+${fmt(Math.round(t.gain * 10) / 10)} points)`;
 function saveLab() {
-  const t = Number(st.lab.t), hours = Calc.rounds(hist), F = hist.filter(e => e.k !== 'l' && hours.get(e) === t).at(-1)?.F, before = hist, draft = st.lab; if (!F) return;
+  const t = Number(st.lab.t), F = hist.filter(e => e.k !== 'l' && e.h === t).at(-1)?.F, before = hist, draft = st.lab; if (!F) return;
   const found = ALL.map(m => [m, analyse(m)]);
   for (const [m, x] of found) { if (x.empty || x.bad) continue;
-    hist = hist.filter(e => !(e.k === 'l' && e.t === t && e.m === m)).concat({ i: ++uid, t, k: 'l', n: (x.gangue ? 'Dépression ' : 'Récupération ') + NAME(m), m, F, f: x.f, c: x.c, r: x.r, v: x.v }); }
+    hist = hist.filter(e => !(e.k === 'l' && e.t === t && e.m === m)).concat({ i: ++uid, t, h: t, k: 'l', n: (x.gangue ? 'Dépression ' : 'Récupération ') + NAME(m), m, F, f: x.f, c: x.c, r: x.r, v: x.v }); }
   hist = [...hist].sort((a, b) => a.t - b.t);
   const show = d => { st.lab = d; save(); fillLab(); seen = ''; tick(); return saveHist(); };
   if (show({})) toast(`Analyse de ${hh(t)} enregistrée`, () => { hist = before; show(draft); });
@@ -293,7 +310,7 @@ function drawHist() {
     out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'm' ? (e.lo ? `Consigne ${mv(e.lo)} à ${mv(e.hi)} mV` : 'À l’entrée') : e.k === 'l' ? grades(e) : e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
   }
   $('rows').innerHTML = out || (hist.length ? '<p class="card">Aucun calcul dans cette sélection.</p>' : '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>');
-  $('more').hidden = all.length <= shown; document.querySelectorAll('[data-x]').forEach(b => b.disabled = !all.length);
+  $('more').hidden = all.length <= shown; document.querySelectorAll('[data-x], #ask').forEach(b => b.disabled = !all.length);
 }
 const label = id => $(id).selectedOptions[0].textContent;
 async function exportAs(kind) {
@@ -306,16 +323,31 @@ async function exportAs(kind) {
     else if (kind === 'xlsx') files = [new File([Export.xlsx(rows)], base + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })];
     else {
       // Une tournée = une heure ronde ; on garde la dernière valeur de chaque réactif.
-      const hours = Calc.rounds(hist), keep = new Map(), groups = new Map();
-      for (const e of rows) if (e.n !== 'Dolomite alimentation') keep.set(hours.get(e) + e.k + e.n, e);
+      const keep = new Map(), groups = new Map(), feed = new Map(rows.filter(e => e.k === 'd' || e.k === 'p').map(e => [e.h, e.F]));
+      for (const e of rows) if (e.n !== 'Dolomite alimentation') keep.set(e.h + e.k + e.n, e);
       const rank = e => { const i = st.list.findIndex(r => r.name.trim() === e.n); return e.k === 'm' ? 5e5 : e.k === 'l' ? 2e6 : e.k === 'p' ? 1e6 : i < 0 ? 1e5 : i; };
-      for (const e of keep.values()) { const t = hours.get(e), id = t + '|' + e.F; if (!groups.has(id)) groups.set(id, { t, F: e.F, rows: [] }); groups.get(id).rows.push(e); }
+      for (const e of keep.values()) { const t = e.h, F = e.k === 'd' || e.k === 'p' ? e.F : feed.get(t) ?? e.F, id = t + '|' + F; if (!groups.has(id)) groups.set(id, { t, F, rows: [] }); groups.get(id).rows.push(e); }
       const imgs = await Export.png([...groups.values()].sort((a, b) => a.t - b.t).map(g => ({ ...g, rows: g.rows.sort((a, b) => rank(a) - rank(b)) })));
       if (!imgs) return toast(`Trop de calculs pour des images (${Export.MAXIMG} pages au plus). Réduisez la période ou choisissez PDF.`, null);
       files = imgs.map((b, i) => new File([b], base + (imgs.length > 1 ? `-${i + 1}` : '') + '.png', { type: 'image/png' }));
     }
   } catch { return toast('Le fichier n’a pas pu être créé. Réduisez la période et réessayez.', null); }
   deliver(files);
+}
+// Résumé chiffré à partager avec une IA en ligne, seulement quand la personne le demande. Aucun nom d'usine.
+function brief() {
+  const [lo, hi] = band(), by = new Map();
+  for (const e of picked().reverse()) { if (!by.has(e.h)) by.set(e.h, new Map()); by.get(e.h).set(e.n, e); by.get(e.h).F = e.F; }
+  const rows = [...by].sort((a, b) => a[0] - b[0]).slice(-60).map(([t, m]) => `${new Date(t).toLocaleDateString('fr-FR')} ${hh(t)} | ${fmt(m.F)} t/h | ` + [...m.values()].map(e => `${e.n} ${val(e)}` + (e.k === 'l' ? ` (${grades(e)})` : '')).join(' ; '));
+  return `Tu es expert en flottation de minerais oxydés de cuivre et cobalt à gangue dolomitique, avec sulfuration au NaSH. Consigne ORP : ${mv(lo)} à ${mv(hi)} mV ; ajouter du NaSH rend l'ORP plus négatif.
+Voici mes relevés par tournée (doses en g/t). Analyse-les pas à pas : 1) valeurs suspectes ou incohérentes, 2) liens entre doses, ORP, dépression de la dolomite et récupération Cu/Co, 3) réglages à essayer, avec un plan d'essai simple. Cherche sur le web des publications sérieuses et donne leurs liens. Sépare les faits mesurés des hypothèses et dis quelles données manquent.
+
+${rows.join('\n')}`;
+}
+async function ask() {
+  const text = brief();
+  if (navigator.share && !framed) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); toast('Résumé copié. Collez-le dans votre IA.', null); } catch { toast('Le partage n’est pas possible ici.', null); }
 }
 async function deliver(files) {
   if (navigator.canShare?.({ files })) {
@@ -329,8 +361,8 @@ async function deliver(files) {
 
 let back, timer;
 // back : fonction qui annule l'action, ou null s'il n'y a rien à annuler
-function toast(msg, before, action = 'Annuler') { back = before; $('undo').hidden = !before; $('undo').textContent = action; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
-  clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 8000); }
+function toast(msg, before, action = 'Annuler', ms = 8000) { back = before; $('undo').hidden = !before; $('undo').textContent = action; $('toast').firstElementChild.textContent = msg; $('toast').hidden = false;
+  clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, ms); }
 const undoList = () => { const s = JSON.stringify(st.list); return () => { st.list = JSON.parse(s); commit(); }; };
 const commit = () => { save(); draw(); };
 
@@ -377,6 +409,7 @@ $('calm').onclick = () => { st.calm = !st.calm; said = null; save(); calm(); upd
 $('nav').onclick = () => { record(); view($('hist').hidden); };
 $('flt').onchange = $('per').onchange = () => { shown = 200; drawHist(); };
 $('more').onclick = () => { shown += 200; drawHist(); };
+$('ask').onclick = ask;
 $('exp').onclick = e => { if (e.target.dataset.x) exportAs(e.target.dataset.x); };
 $('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
   const x = hist.find(h => h.i === i); hist = hist.filter(h => h !== x); saveHist(); drawHist(); seen = '';
@@ -389,5 +422,7 @@ save(); draw(); record(); calm(); tick();
 const framed = self !== top; $('exp').hidden = framed;
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 $('inst').hidden = framed || standalone || !/iPhone|iPad/.test(navigator.userAgent);
-if (!framed) { navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
+if (!framed) { const sw = navigator.serviceWorker, had = sw?.controller;
+  sw?.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  sw?.addEventListener('controllerchange', () => { if (had) toast('Nouvelle version prête', () => location.reload(), 'Ouvrir', 6e5); }); navigator.storage?.persist?.().catch(() => {}); }
 }

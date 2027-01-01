@@ -30,15 +30,17 @@ const Calc = {
   },
 
   // Regroupe les calculs en tournées : une pause de plus de 30 min, ou 45 min écoulées, en ouvre une autre.
-  // Rend pour chaque calcul l'heure ronde la plus proche du début de sa tournée.
-  rounds(hist) {
-    const out = new Map(); let start = -Infinity, last = -Infinity, hour = 0;
+  // Inscrit dans chaque calcul (e.h) l'heure ronde la plus proche du début de sa tournée. Une heure déjà inscrite ne change
+  // plus : supprimer une ligne ne déplace donc pas les autres, ni les analyses du labo qui y sont rattachées.
+  stamp(hist) {
+    let start = -Infinity, last = -Infinity, hour = 0, added = 0;
     for (const e of hist) {
-      if (e.k === 'l') { out.set(e, e.t); continue; } // analyse déjà rattachée à une heure ronde
-      if (e.t - last > 30 * 6e4 || e.t - start >= 45 * 6e4) { start = e.t; const d = new Date(e.t + 30 * 6e4); d.setMinutes(0, 0, 0); hour = d.getTime(); }
-      last = e.t; out.set(e, hour);
+      if (e.k === 'l') { e.h = e.t; continue; }
+      const fresh = e.t - last > 30 * 6e4 || e.t - start >= 45 * 6e4;
+      if (fresh || (e.h && e.h !== hour)) { start = e.t; const d = new Date(e.t + 30 * 6e4); d.setMinutes(0, 0, 0); hour = e.h || d.getTime(); }
+      last = e.t; if (!e.h) { e.h = hour; added++; }
     }
-    return out;
+    return added;
   },
 
   // Constats tirés de l'historique, les plus importants d'abord. Uniquement des faits calculés.

@@ -4,7 +4,7 @@ const Export = (() => {
   const W = 595, H = 842, M = 32, LINE = 18, BLUE = '#0b3a8f', INK = '#10182b', MUTE = '#566078', DOSE = '#a8400c', RULE = '#d5dae4';
   const COLS = [['Heure', M], ['Calcul', 72], ['Volume', 196], ['Temps', 258], ['Conc.', 308], ['C sec', 378], ['Aliment.', 436], ['Résultat', 498]];
   const clean = s => String(s).replace(/[\u202f\u00a0]/g, ' ');
-  const n = x => x === undefined ? '' : clean(new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 10 ? 2 : x < 1000 ? 1 : 0 }).format(x));
+  const n = x => x === undefined ? '' : clean(new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 1 ? 3 : x < 10 ? 2 : x < 1000 ? 1 : 0 }).format(x));
   const unit = (x, u) => x === undefined ? '' : n(x) + ' ' + u;
   const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });

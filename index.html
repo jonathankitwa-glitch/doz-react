@@ -125,7 +125,7 @@ h2+.row{border-radius:14px 14px 0 0}
         <b>CaO</b><input id="CaOf" aria-label="Teneur CaO alimentation"><input id="CaOc" aria-label="Teneur CaO concentré"><span></span>
         <b>MgO</b><input id="MgOf" aria-label="Teneur MgO alimentation"><input id="MgOc" aria-label="Teneur MgO concentré"><span></span>
       </div>
-      <p class="note" id="Cun"></p><p class="note" id="Con"></p><p class="note" id="Doln"></p><p class="note" id="CaOn"></p><p class="note" id="MgOn"></p><p class="note" id="Sn"></p>
+      <p class="note" id="Cun"></p><p class="note" id="Con"></p><p class="note" id="Doln"></p><p class="note" id="CaOn"></p><p class="note" id="MgOn"></p><p class="note" id="Sn"></p><p class="note bad" id="WN" hidden></p>
       <button class="btn more" id="LS">Enregistrer l'analyse</button>
       <div id="BN" hidden><b>Meilleur compromis vu</b><p class="note"></p></div>
       <p class="note" id="LN"></p>
@@ -151,6 +151,8 @@ h2+.row{border-radius:14px 14px 0 0}
   <section id="hist" hidden>
     <div class="act"><label class="f" for="flt">Afficher<select id="flt"></select></label><label class="f" for="per">Période<select id="per"><option value="0">Tout</option><option value="1">Aujourd'hui</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option></select></label></div>
     <div id="exp"><p class="note">Exporter cette sélection</p><div class="act"><button class="btn" data-x="pdf">PDF</button><button class="btn" data-x="png">Image</button><button class="btn" data-x="xlsx">Excel</button></div></div>
+    <button class="btn more" id="ask">Analyse approfondie en ligne</button>
+    <p class="note">Ouvre le partage : choisissez votre app d'IA (Claude, ChatGPT…). Rien n'est envoyé sans votre accord.</p>
     <div id="rows"></div>
     <button class="btn more" id="more">Afficher plus</button>
   </section>
