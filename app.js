@@ -121,22 +121,30 @@ function update() {
 }
 
 // Anneau : part de chaque réactif dans le total des doses affichées.
-let shares = '';
+// Anneau extérieur fin : répartition habituelle apprise, dès que tous les réactifs affichés sont connus.
+let shares = '', brain = new Map(), seen = '';
+function study() {
+  const F = num(st.F), now = Date.now(), key = [hist.length, hist.at(-1)?.i, F, new Date(now).getHours()].join();
+  if (key === seen) return; seen = key; brain = new Map();
+  for (const r of st.list) { const n = r.name.trim(), x = Learn.reagent(hist.filter(e => e.k === 'd' && e.n === n), pos(F) ? F : 0, now); if (x) brain.set(n, x); }
+}
 function ring() {
   const d = st.list.map(r => ({ r, v: compute(r).dose })).filter(x => x.v > 0), sum = d.reduce((s, x) => s + x.v, 0);
   $('ring').hidden = st.calm || d.length < 2; if ($('ring').hidden) return;
-  const L = 2 * Math.PI * 36; let at = 0;
-  $('ring').innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true">' + d.map(({ r, v }) => { const len = v / sum * L, o = at; at += len;
-    return `<circle cx="50" cy="50" r="36" fill="none" stroke="${hue(r)}" stroke-width="15" stroke-dasharray="${Math.max(len - 2, 1)} ${L}" stroke-dashoffset="${-o}" transform="rotate(-90 50 50)"/>`; }).join('')
+  const arcs = (vals, R, w) => { const L = 2 * Math.PI * R, all = vals.reduce((s, x) => s + x, 0); let at = 0;
+    return vals.map((v, i) => { const len = v / all * L, o = at; at += len;
+      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${hue(d[i].r)}" stroke-width="${w}" stroke-dasharray="${Math.max(len - 2, 1)} ${L}" stroke-dashoffset="${-o}" transform="rotate(-90 50 50)"/>`; }).join(''); };
+  const usual = d.map(x => brain.get(x.r.name.trim())?.expected), known = usual.every(pos), total = known ? usual.reduce((s, x) => s + x, 0) : 0;
+  $('ring').innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true">' + arcs(d.map(x => x.v), known ? 34 : 36, 15) + (known ? arcs(usual, 46, 4) : '')
     + `<text x="50" y="51" font-size="16">${fmt(sum >= 100 ? Math.round(sum) : sum)}</text><text x="50" y="64" font-size="12">g/t</text></svg>`;
-  shares = d.map(({ r, v }) => `${r.name.trim() || 'Sans nom'} ${Math.round(v / sum * 100)} %`).join(', ');
+  shares = d.map(({ r, v }, i) => `${r.name.trim() || 'Sans nom'} ${Math.round(v / sum * 100)} %` + (known ? ` (habituel ${Math.round(usual[i] / total * 100)} %)` : '')).join(', ');
   $('ring').setAttribute('aria-label', `Total ${fmt(sum)} g/t. ${shares}`);
 }
 // Heure et ligne défilante, recalculées sur le téléphone.
 let said = null;
 function tick() {
-  $('clk').textContent = time(Date.now());
-  const s = st.calm ? '' : Calc.insights(hist, st.list, Date.now(), fmt, time).join('   •   ');
+  $('clk').textContent = time(Date.now()); study(); ring();
+  const s = st.calm ? '' : Calc.insights(hist, st.list, Date.now(), fmt, time, brain, Learn.MIN).join('   •   ');
   $('tick').hidden = !s || !$('hist').hidden;
   if (s === said || $('tick').hidden) return;
   said = s; const t = $('tick').firstElementChild; t.textContent = s;

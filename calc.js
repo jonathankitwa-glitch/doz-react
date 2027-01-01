@@ -25,19 +25,25 @@ const Calc = {
   },
 
   // Constats tirés de l'historique, les plus importants d'abord. Uniquement des faits calculés.
-  insights(hist, list, now, fmt, clock) {
-    const H = 36e5, week = hist.filter(e => now - e.t < 168 * H), out = [], latest = [];
+  insights(hist, list, now, fmt, clock, learned = new Map(), min = 0) {
+    const H = 36e5, week = hist.filter(e => now - e.t < 168 * H), out = [], latest = [], next = [];
     const mean = a => a.reduce((s, e) => s + e.v, 0) / a.length, gap = (v, ref) => Math.round((v - ref) / ref * 100);
     const side = g => `${Math.abs(g)} % ${g > 0 ? 'au-dessus' : 'au-dessous'}`;
     for (const r of list) {
       const a = week.filter(e => e.k === 'd' && e.n === r.name.trim()), e = a.pop(), prev = a.at(-1), goal = Calc.num(r.target);
       if (!e || now - e.t > 24 * H) continue;
       latest.push(e);
+      const L = learned.get(e.n); if (L && !L.odd) next.push(`${e.n} ${fmt(L.next)} ± ${fmt(L.margin)} g/t`);
       const g = goal > 0 ? gap(e.v, goal) : 0, m = a.length >= 5 ? gap(e.v, mean(a)) : 0, c = prev && e.t - prev.t < 24 * H ? gap(e.v, prev.v) : 0;
       if (Math.abs(g) >= 10) out.push([3, `${e.n} : ${fmt(e.v)} g/t, ${side(g)} de la dose visée (${fmt(goal)} g/t)`]);
+      else if (L) { if (L.odd) out.push([2, `${e.n} : ${fmt(e.v)} g/t, valeur inhabituelle (d’habitude ${fmt(L.low)} à ${fmt(L.high)} g/t)`]); }
       else if (Math.abs(m) >= 15) out.push([2, `${e.n} : ${fmt(e.v)} g/t, ${side(m)} de sa moyenne sur 7 jours (${fmt(mean(a))} g/t)`]);
       else if (Math.abs(c) >= 5) out.push([1, `${e.n} en ${c > 0 ? 'hausse' : 'baisse'} de ${Math.abs(c)} % depuis la mesure de ${clock(prev.t)}`]);
     }
+    if (next.length) out.push([1.5, 'Prochaine mesure prévue : ' + next.slice(0, 3).join(', ')]);
+    else if (min && latest.length) {
+      const [n, k] = latest.map(e => [e.n, hist.filter(x => x.k === 'd' && x.n === e.n).length]).sort((a, b) => b[1] - a[1])[0];
+      if (k < min) out.push([.5, `Apprentissage en cours : ${n}, mesure ${k} sur ${min}`]); }
     const p = week.filter(e => e.k === 'p'), q = p.pop();
     if (q && now - q.t < 24 * H && p.length >= 3) out.push([1, `Mass pull : ${fmt(q.v)} %, moyenne sur 7 jours ${fmt(mean(p))} %`]);
     const top = latest.sort((a, b) => b.v * b.F - a.v * a.F)[0];
