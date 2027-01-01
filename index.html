@@ -69,10 +69,16 @@ details[open] summary::after{content:"−"}
 .act{display:flex;gap:10px}
 .btn{flex:1;min-height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-weight:600}
 .del{color:var(--bad);width:100%;margin-top:12px}
+.grid.two{grid-template-columns:1fr 1fr}
+#sulf .head b{font-size:16px;padding-top:6px}
+#sulf .note{margin-top:6px}
+.scale{position:relative;height:12px;border-radius:6px;background:var(--line);margin:10px 0 4px}
+.scale i{position:absolute;inset-block:0;left:33.3%;width:33.4%;background:#257de0;border-radius:3px}
+.scale u{position:absolute;top:-4px;width:6px;height:20px;margin-left:-3px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .mass{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
 .mass details{grid-column:1/-1;margin:0}
 #lab{margin-bottom:-8px}
-.labg{display:grid;grid-template-columns:38px 1fr 1fr 1fr;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
+.labg{display:grid;grid-template-columns:42px 1fr 1fr 1fr;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
 .labg b{color:var(--ink);font-size:16px}
 .labg input{width:100%;height:48px;padding:0 8px;border:1.5px solid var(--line);border-radius:11px;background:var(--field);color:var(--ink);font-size:18px;font-weight:600}
 #lab .note{margin-top:5px}
@@ -115,10 +121,11 @@ h2+.row{border-radius:14px 14px 0 0}
         <span></span><span>Alim. (%)</span><span>Conc. (%)</span><span>Rejets (%)</span>
         <b>Cu</b><input id="Cuf" aria-label="Teneur Cu alimentation"><input id="Cuc" aria-label="Teneur Cu concentré"><input id="Cur" aria-label="Teneur Cu rejets">
         <b>Co</b><input id="Cof" aria-label="Teneur Co alimentation"><input id="Coc" aria-label="Teneur Co concentré"><input id="Cor" aria-label="Teneur Co rejets">
+        <b>Dolo.</b><input id="Dolf" aria-label="Teneur dolomite alimentation"><input id="Dolc" aria-label="Teneur dolomite concentré"><span></span>
         <b>CaO</b><input id="CaOf" aria-label="Teneur CaO alimentation"><input id="CaOc" aria-label="Teneur CaO concentré"><span></span>
         <b>MgO</b><input id="MgOf" aria-label="Teneur MgO alimentation"><input id="MgOc" aria-label="Teneur MgO concentré"><span></span>
       </div>
-      <p class="note" id="Cun"></p><p class="note" id="Con"></p><p class="note" id="CaOn"></p><p class="note" id="MgOn"></p><p class="note" id="Sn"></p>
+      <p class="note" id="Cun"></p><p class="note" id="Con"></p><p class="note" id="Doln"></p><p class="note" id="CaOn"></p><p class="note" id="MgOn"></p><p class="note" id="Sn"></p>
       <button class="btn more" id="LS">Enregistrer l'analyse</button>
       <div id="BN" hidden><b>Meilleur compromis vu</b><p class="note"></p></div>
       <p class="note" id="LN"></p>
@@ -126,6 +133,17 @@ h2+.row{border-radius:14px 14px 0 0}
   </section>
   <section id="doses" class="entry">
     <div id="list"></div>
+    <div class="card" id="sulf">
+      <div class="head"><b>Sulfuration et dolomite</b><div class="out"><div class="dose"><span id="orpv"></span> <small>mV</small></div></div></div>
+      <div class="scale" aria-hidden="true"><i></i><u></u></div>
+      <div class="grid two">
+        <label class="f" for="ORP">ORP (mV)<input id="ORP"></label>
+        <label class="f" for="dol">Dolomite alim. (%)<input id="dol"></label>
+      </div>
+      <p class="note" id="orpn"></p><p class="note" id="nashn"></p><p class="note" id="doln"></p>
+      <details><summary>Consigne ORP</summary><div class="grid two">
+        <label class="f" for="lo">Minimum (mV)<input id="lo"></label><label class="f" for="hi">Maximum (mV)<input id="hi"></label></div></details>
+    </div>
     <div class="act"><button class="btn" id="add">Ajouter un réactif</button><button class="btn" id="clr">Nouvelle tournée</button></div>
     <p class="note">« Nouvelle tournée » efface seulement les volumes. Chaque calcul terminé est gardé dans l'historique, sur ce téléphone.</p>
     <button class="btn more" id="calm"></button>

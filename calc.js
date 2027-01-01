@@ -23,6 +23,12 @@ const Calc = {
   // Dépression (%) : part de CaO ou MgO de l'alimentation restée dans les rejets.
   depression(f, c, pull) { return 100 - pull * c / f; },
 
+  // Plage de NaSH vue quand l'ORP était dans la consigne (au moins 5 tournées). orp et nash : Map heure -> valeur.
+  nashRange(orp, nash, lo, hi) {
+    const d = [...orp].filter(([t, v]) => v >= lo && v <= hi && nash.has(t)).map(([t]) => nash.get(t));
+    return d.length < 5 ? null : { low: Math.min(...d), high: Math.max(...d), n: d.length };
+  },
+
   // Regroupe les calculs en tournées : une pause de plus de 30 min, ou 45 min écoulées, en ouvre une autre.
   // Rend pour chaque calcul l'heure ronde la plus proche du début de sa tournée.
   rounds(hist) {
@@ -59,10 +65,10 @@ const Calc = {
     if (q && now - q.t < 24 * H && p.length >= 3) out.push([1, `Mass pull : ${fmt(q.v)} %, moyenne sur 7 jours ${fmt(mean(p))} %`]);
     const top = latest.sort((a, b) => b.v * b.F - a.v * a.F)[0];
     if (top) { const kg = top.v * top.F / 1000; out.push([0, `${top.n} : ${fmt(kg)} kg/h au dernier débit, soit ${fmt(kg * 24 / 1000)} t en 24 h`]); }
-    for (const m of ['CaO', 'MgO']) {
+    for (const m of ['Dol', 'CaO', 'MgO']) {
       const a = hist.filter(e => e.k === 'l' && e.m === m).slice(-11), e = a.pop(); if (!e || a.length < 3 || now - e.t > 48 * H) continue;
       const u = mean(a.map(x => ({ v: x.c }))), g = gap(e.c, u);
-      if (Math.abs(g) >= 15) out.push([2, `${m} dans le concentré : ${fmt(e.c)} %, ${side(g)} de la moyenne des dernières analyses (${fmt(u)} %)`]);
+      if (Math.abs(g) >= 15) out.push([2, `${m === 'Dol' ? 'Dolomite' : m} dans le concentré : ${fmt(e.c)} %, ${side(g)} de la moyenne des dernières analyses (${fmt(u)} %)`]);
     }
     const z = hist.filter(e => e.k !== 'l').at(-1);
     if (z && now - z.t > 2 * H) out.push([2, now - z.t < 48 * H ? `Dernière mesure il y a ${Math.floor((now - z.t) / H)} h` : `Dernière mesure il y a ${Math.floor((now - z.t) / H / 24)} jours`]);
