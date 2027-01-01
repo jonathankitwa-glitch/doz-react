@@ -108,6 +108,25 @@ h2+.row{border-radius:14px 14px 0 0}
 .prow small.warn{color:var(--bad);font-weight:600}
 .prow strong{font-size:22px;color:var(--dose);white-space:nowrap}
 #go{background:#0b3a8f;border-color:#0b3a8f;color:#fff}
+.line{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.line .note{margin:0;flex:1}
+.tm{flex:none;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:12px;background:none;font-size:15px;font-weight:600}
+.go{width:100%;min-height:72px;background:#0b3a8f;border-color:#0b3a8f;color:#fff;font-size:20px;margin-top:10px;-webkit-user-select:none;user-select:none;touch-action:none}
+.smp{display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:8px;margin-top:8px;font-weight:600}
+.smp input{height:48px;padding:0 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--field);font-size:19px}
+.smp button{height:44px;border:0;background:none;color:var(--mute);font-size:22px}
+.use{width:100%;margin-top:10px}
+#cost small{display:block;font-size:14px;color:var(--mute);margin-top:4px}
+.flat{margin:12px 0 0;padding-block:4px}
+.flat[open]{padding-bottom:14px}
+.flat .note{margin:0 0 10px}
+#bkp .act+input+.note{margin:10px 0 0}
+.flat summary{color:var(--ink);font-weight:600}
+.cvi{margin-top:12px}
+.cvi>div{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:15px}
+.cvi span{font-size:14px;color:var(--mute);text-align:right}
+.cvi svg{display:block;touch-action:pan-y}
+.cvi text{fill:var(--mute);font-size:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:588px;margin:auto;background:#10182b;color:#fff;border:1px solid #47536f;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between}
 #toast button{min-height:44px;border:0;background:none;color:#ff9a62;font-weight:700;padding:0 12px}
 </style>
@@ -148,6 +167,7 @@ h2+.row{border-radius:14px 14px 0 0}
   </section>
   <section id="doses" class="entry">
     <div id="list"></div>
+    <p class="card" id="cost" hidden></p>
     <div class="card" id="sulf">
       <div class="head"><b>Sulfuration et dolomite</b><div class="out"><div class="dose"><span id="orpv"></span> <small>mV</small></div></div></div>
       <div class="scale" aria-hidden="true"><i></i><u></u></div>
@@ -165,9 +185,14 @@ h2+.row{border-radius:14px 14px 0 0}
   </section>
   <section id="hist" hidden>
     <div class="act"><label class="f" for="flt">Afficher<select id="flt"></select></label><label class="f" for="per">Période<select id="per"><option value="0">Tout</option><option value="1">Aujourd'hui</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option></select></label></div>
+    <details class="card flat" id="curves"><summary>Courbes</summary><div id="cv"></div></details>
     <div id="exp"><p class="note">Exporter cette sélection</p><div class="act"><button class="btn" data-x="pdf">PDF</button><button class="btn" data-x="png">Image</button><button class="btn" data-x="xlsx">Excel</button></div></div>
     <button class="btn more" id="ask">Analyse approfondie en ligne</button>
     <p class="note">Ouvre le partage : choisissez votre app d'IA (Claude, ChatGPT…). Rien n'est envoyé sans votre accord.</p>
+    <details class="card flat" id="bkp"><summary>Sauvegarde de l'historique</summary>
+      <p class="note" id="sv"></p>
+      <div class="act"><button class="btn" id="bk">Sauvegarder</button><button class="btn" id="rs">Restaurer</button></div><input type="file" id="rf" accept=".json,application/json" hidden>
+      <p class="note">Gardez le fichier dans Fichiers ou iCloud. Restaurer ajoute les calculs manquants, sans effacer ceux du téléphone.</p></details>
     <div id="rows"></div>
     <button class="btn more" id="more">Afficher plus</button>
   </section>
@@ -176,6 +201,7 @@ h2+.row{border-radius:14px 14px 0 0}
 <script src="calc.js"></script>
 <script src="learn.js"></script>
 <script src="export.js"></script>
+<script src="curves.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -10,6 +10,14 @@ const Calc = {
   dose(ml, s, gl, F) { return ml / s * 3.6 * gl / F; },
   // Volume à recueillir en s secondes pour obtenir la dose visée
   volume(target, s, gl, F) { return target * F * s / (3.6 * gl); },
+  // Plusieurs prélèvements : volume total ÷ temps total, donné par la moyenne des volumes et la moyenne des temps.
+  // spread : écart (%) entre le débit le plus fort et le plus faible.
+  pool(rows) {
+    const n = rows.length, ml = rows.reduce((a, x) => a + x.ml, 0) / n, s = rows.reduce((a, x) => a + x.s, 0) / n, q = rows.map(x => x.ml / x.s);
+    return { n, ml, s, spread: (Math.max(...q) - Math.min(...q)) / (ml / s) * 100 };
+  },
+  // Coût par tonne traitée : dose en g/t, prix par kg.
+  cost(dose, price) { return dose / 1000 * price; },
   // C et F en t/h
   pull(C, F) { return C / F * 100; },
 

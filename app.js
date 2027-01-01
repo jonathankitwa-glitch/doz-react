@@ -4,11 +4,11 @@ const fmt = x => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: x < 1 ?
 const hour = t => { const d = new Date(t), h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `à ${h}` : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${h}`; };
 let uid = Date.now();
-const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', at: 0, dirty: 0 });
+const reagent = name => ({ id: ++uid, name, ml: '', s: '', c: '', target: '', price: '', at: 0, dirty: 0 });
 // Ordre de suivi demandé à l'usine.
 const ORDER = ['NaSH', 'SIBX', 'Dolomite depressant', 'Moussant', 'Rinkalore', 'Xanthate'];
 let fromV = 4;
-let st = { v: 4, calm: false, F: '', fAt: 0, C: '', lab: {}, ORP: '', oAt: 0, oDirty: 0, dol: '', dDirty: 0, lo: '300', hi: '350', cAt: 0, cDirty: 0, next: '', plan: null,
+let st = { v: 4, calm: false, F: '', fAt: 0, C: '', lab: {}, ORP: '', oAt: 0, oDirty: 0, dol: '', dDirty: 0, lo: '300', hi: '350', cAt: 0, cDirty: 0, next: '', plan: null, chr: null, saved: 0,
   list: ORDER.map(reagent) };
 // Données de la première version d'essai : tout ramener en g/L et en t/h.
 function toV2(o) {
@@ -96,11 +96,11 @@ function draw() {
     <div class="head"><i class="dot" style="background:${hue(r)}"></i><input class="name" id="name${Number(r.id)}" data-k="name" aria-label="Nom du réactif" autocomplete="off" placeholder="Nom du réactif">
       <div class="out" aria-live="polite"><div class="dose"><span class="v"></span> <small>g/t</small></div></div></div>
     <div class="grid">${field(r, 'ml', 'Volume (mL)')}${field(r, 's', 'Temps (s)')}${field(r, 'c', 'Conc. (g/L)')}</div>
-    <p class="note"></p>
-    <details><summary>Dose visée, suppression</summary>${field(r, 'target', 'Dose visée (g/t)')}<p class="note goal"></p><button class="btn del">Supprimer ce réactif</button></details>
+    <div class="line"><p class="note"></p><button class="tm">Chronomètre</button></div><div class="chr" hidden></div>
+    <details><summary>Dose visée, prix, suppression</summary>${field(r, 'target', 'Dose visée (g/t)')}<p class="note goal"></p>${field(r, 'price', 'Prix ($ par kg)')}<p class="note">Prix du même produit que celui de la concentration en g/L.</p><button class="btn del">Supprimer ce réactif</button></details>
   </article>`).join('');
-  for (const el of $('list').querySelectorAll('[data-k]')) el.value = find(el)[el.dataset.k];
-  update();
+  for (const el of $('list').querySelectorAll('[data-k]')) el.value = find(el)[el.dataset.k] ?? '';
+  drawChr(); update();
 }
 const find = el => st.list.find(r => r.id === Number(el.closest('article').dataset.id));
 
@@ -113,13 +113,13 @@ function doubt(r, x) {
   return k >= 2.5 || k <= .4 ? `Très différent de la dernière dose (${fmt(p.v)} g/t). Vérifiez volume, temps, concentration et tonnage.` : '';
 }
 function update() {
-  const F = num(st.F); mark($('F'), F); ring(); sulf(); drawPlan();
+  const F = num(st.F); mark($('F'), F); ring(); sulf(); drawPlan(); drawCost();
   const old = Date.now() - st.fAt > 2 * 36e5;
   $('ok').hidden = !old || !pos(F);
   $('askT').textContent = !pos(F) ? 'Saisissez le tonnage alimenté.' : old ? `Toujours ${fmt(F)} t/h ?` : `Tonnage confirmé ${hour(st.fAt)}`;
   for (const a of $('list').children) {
     const r = find(a), x = compute(r), n = a.querySelector('.note');
-    for (const k of ['s', 'c', 'target']) mark(a.querySelector(`[data-k=${k}]`), num(r[k]));
+    for (const k of ['s', 'c', 'target', 'price']) mark(a.querySelector(`[data-k=${k}]`), num(r[k]));
     a.querySelector('[data-k=ml]').setAttribute('aria-invalid', Number.isNaN(num(r.ml)));
     a.querySelector('.v').textContent = x.dose === null ? '–' : fmt(x.dose);
     const d = x.bad ? '' : doubt(r, x);
@@ -186,6 +186,51 @@ function applyPlan() {
   st.list.forEach(r => { r.ml = ''; r.at = r.dirty = 0; });
   const show = () => { for (const k of ['F', 'C', 'next']) $(k).value = st[k]; commit(); tick(); };
   show(); toast(`Consigne passée à ${fmt(N)} t/h`, () => { st = JSON.parse(keep); show(); });
+}
+
+// Coût des doses affichées, avec les prix saisis.
+const priced = doses => { let sum = 0; for (const [n, v] of doses) { const p = num(st.list.find(r => r.name.trim() === n)?.price); if (!pos(p)) return null; sum += Calc.cost(v, p); } return sum; };
+function drawCost() {
+  const F = num(st.F), d = st.list.map(r => ({ n: r.name.trim() || 'Sans nom', v: compute(r).dose, p: num(r.price) })).filter(x => x.v > 0), ok = d.filter(x => pos(x.p)), no = d.filter(x => !pos(x.p));
+  $('cost').hidden = !ok.length; if (!ok.length) return;
+  const sum = ok.reduce((a, x) => a + Calc.cost(x.v, x.p), 0);
+  $('cost').innerHTML = `<b>Coût des réactifs : ${fmt(sum)} $/t, soit ${fmt(sum * F)} $/h</b><small>${ok.map(x => `${esc(x.n)} ${fmt(Calc.cost(x.v, x.p))} $/t`).join(', ')}.${no.length ? ' Non compté, prix manquant : ' + no.map(x => esc(x.n)).join(', ') + '.' : ''}</small>`;
+}
+
+// Chronomètre d'un réactif : un ou plusieurs prélèvements, puis leur moyenne. Gardé si l'app est fermée en route.
+const secs = ms => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000);
+const short = x => String(Number(x.toPrecision(5))).replace('.', ',');
+const chrCard = () => st.chr && [...$('list').children].find(a => a.dataset.id === String(st.chr.id));
+function pooled() { const c = st.chr, rows = c.rows.map(x => ({ s: x.s, ml: num(x.ml) })); return rows.length && !c.start && rows.every(x => pos(x.ml)) ? Calc.pool(rows) : null; }
+function drawChr() {
+  if (st.chr?.start && Date.now() - st.chr.start > 6e5) st.chr.start = 0; // oublié : plus de 10 min
+  for (const a of $('list').children) { const on = a === chrCard(), box = a.querySelector('.chr'); box.hidden = !on; a.querySelector('.tm').textContent = on ? 'Fermer' : 'Chronomètre'; if (!on) { box.innerHTML = ''; continue; }
+    const c = st.chr;
+    box.innerHTML = `<button class="btn go">${c.start ? 'Arrêter' : c.rows.length ? 'Encore un prélèvement' : 'Démarrer'}<span></span></button>`
+      + c.rows.map((x, i) => `<div class="smp"><span>${i + 1}. ${short(x.s)} s</span><input inputmode="decimal" autocomplete="off" data-i="${i}" aria-label="Volume du prélèvement ${i + 1} en mL" placeholder="Volume (mL)"><button data-rm="${i}" aria-label="Retirer le prélèvement ${i + 1}">×</button></div>`).join('')
+      + `<p class="note"></p><button class="btn use"></button>`;
+    for (const el of box.querySelectorAll('input')) el.value = c.rows[el.dataset.i].ml;
+    chrSum(); beat(); }
+}
+function chrSum() {
+  const box = chrCard()?.querySelector('.chr'); if (!box) return;
+  const p = pooled(), n = box.querySelector('.note'), use = box.querySelector('.use'), wide = p?.spread > 10;
+  for (const el of box.querySelectorAll('input')) mark(el, num(el.value));
+  n.className = 'note' + (wide ? ' bad' : '');
+  n.textContent = wide ? `Écart de ${fmt(p.spread)} % entre les prélèvements. Refaites-en un ou retirez le mauvais.` : p?.n > 1 ? `Écart entre les prélèvements : ${fmt(p.spread)} %.` : st.chr.start ? '' : st.chr.rows.length ? 'Tapez le volume recueilli. Deux ou trois prélèvements donnent une dose plus sûre.' : 'Appuyez au début du prélèvement, puis à la fin.';
+  use.hidden = !p; if (p) use.textContent = `Utiliser ${short(p.ml)} mL en ${short(p.s)} s` + (p.n > 1 ? ' (moyenne)' : '');
+}
+let frame;
+function beat() { cancelAnimationFrame(frame); const el = chrCard()?.querySelector('.go span'); if (!el || !st.chr.start) return; el.textContent = ` ${secs(Date.now() - st.chr.start)} s`; frame = requestAnimationFrame(beat); }
+function press() {
+  const c = st.chr, t = Date.now(); if (!c) return;
+  if (c.start) { const s = Math.round((t - c.start) / 10) / 100; if (s < .5) return; c.rows.push({ s, ml: '' }); c.start = 0; } else c.start = t;
+  save(); drawChr(); if (!c.start) chrCard()?.querySelector(`[data-i="${c.rows.length - 1}"]`)?.focus();
+}
+function usePool() {
+  const p = pooled(), r = st.list.find(r => r.id === st.chr.id); if (!p || !r) return;
+  r.ml = short(p.ml); r.s = short(p.s); r.at = r.dirty = Date.now(); st.chr = null; commit();
+  clearTimeout(wait); wait = setTimeout(() => record(), 3000);
 }
 
 // Anneau : part de chaque réactif dans le total des doses affichées.
@@ -295,7 +340,7 @@ function lab() {
   const pts = labPoints('S'), b = pts.reduce((x, y) => !x || y.R > x.R ? y : x, null);
   $('BN').hidden = pts.length < 3;
   if (!$('BN').hidden) $('BN').lastElementChild.textContent = `${new Date(b.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} à ${hh(b.t)} : récupération Cu ${fmt(b.e.v + 100 - b.e.g.v)} %, dépression ${NAME(b.e.by)} ${fmt(b.e.g.v)} %, à ${fmt(b.F)} t/h. Doses en g/t : `
-    + Object.entries(b.doses).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + '.';
+    + Object.entries(b.doses).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + '.' + (priced(Object.entries(b.doses)) ? ` Coût : ${fmt(priced(Object.entries(b.doses)))} $/t.` : '');
   const n = done.size;
   $('LN').textContent = tips.length ? tips.slice(0, 3).map(tip).join('. ') + '. Lien observé, à confirmer par un essai.'
     : n < Learn.MINLAB ? `${n} analyses sur ${Learn.MINLAB} avant de chercher les meilleures doses.` : 'Pas encore de lien net entre les doses et la récupération.';
@@ -363,7 +408,67 @@ function drawHist() {
     out += `<div class="row"><time>${time(e.t)}</time><div><b>${esc(e.n)}</b><small>${e.k === 'm' ? (e.lo ? `Consigne ${mv(e.lo)} à ${mv(e.hi)} mV` : 'À l’entrée') : e.k === 'l' ? grades(e) : e.k === 'p' ? `C ${fmt(e.C)} t/h` : `${fmt(e.ml)} mL en ${fmt(e.s)} s, ${fmt(e.c)} g/L`}, ${fmt(e.F)} t/h</small></div><strong>${val(e)}</strong><button data-i="${Number(e.i)}" aria-label="Supprimer ce calcul">×</button></div>`;
   }
   $('rows').innerHTML = out || (hist.length ? '<p class="card">Aucun calcul dans cette sélection.</p>' : '<p class="card">Aucun calcul pour le moment. Saisissez une mesure complète : elle apparaîtra ici toute seule.</p>');
+  drawCurves(all); drawSaved();
   $('more').hidden = all.length <= shown; document.querySelectorAll('[data-x], #ask').forEach(b => b.disabled = !all.length);
+}
+// Courbes de la sélection : une petite courbe par grandeur, même échelle de temps.
+let lines = [];
+function drawCurves(all = picked()) {
+  if (!$('curves').open) return;
+  const by = new Map(); for (let i = all.length - 1; i >= 0; i--) { const e = all[i], k = e.k + e.n; if (!by.has(k)) by.set(k, []); by.get(k).push({ t: e.t, v: e.u === 'mV' ? -e.v : e.v, e }); }
+  const rank = e => { const i = st.list.findIndex(r => r.name.trim() === e.n); return e.k === 'd' ? i < 0 ? 99 : i : { m: 100, p: 101, l: 102 }[e.k]; };
+  lines = [...by.values()].filter(p => p.length > 1).sort((a, b) => rank(a[0].e) - rank(b[0].e));
+  const from = Math.min(...lines.map(p => p[0].t)), to = Math.max(...lines.map(p => p.at(-1).t)), w = Math.max(240, $('cv').clientWidth), [lo, hi] = band(), day = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + time(t);
+  $('cv').innerHTML = !lines.length ? '<p class="note">Il faut au moins deux mesures du même type dans cette sélection.</p>'
+    : `<p class="note">Du ${day(from)} au ${day(to)}. Touchez une courbe pour lire une valeur.${lines.some(p => p[0].e.u === 'mV') ? ' Bande grise : consigne ORP.' : ''}</p>` + lines.map((p, i) => { const e = p[0].e, r = st.list.find(r => e.k === 'd' && r.name.trim() === e.n);
+      return `<div class="cvi" data-l="${i}"><div><b>${esc(e.n)}</b><span>${val(p.at(-1).e)}, ${day(p.at(-1).t)}</span></div>${Curves.svg(p, { w, from, to, color: r ? hue(r) : e.k === 'd' ? GREY : 'var(--ink)', band: e.u === 'mV' ? [-hi, -lo] : null, fmt: v => v < 0 ? mv(-v) : fmt(v) })}</div>`; }).join('');
+  Object.assign(drawCurves, { from, to, w, day });
+}
+function point(ev) {
+  const box = ev.target.closest('.cvi'); if (!box) return;
+  const p = lines[box.dataset.l], { from, to, w, day } = drawCurves, [lo, hi] = band(), s = Curves.scale(p, w, 104, from, to, p[0].e.u === 'mV' ? [-hi, -lo] : null), X = ev.clientX - box.querySelector('svg').getBoundingClientRect().left;
+  let best = p[0]; for (const x of p) if (Math.abs(s.x(x.t) - X) < Math.abs(s.x(best.t) - X)) best = x;
+  const g = box.querySelector('.cur'), x = s.x(best.t); g.setAttribute('visibility', 'visible');
+  g.firstChild.setAttribute('x1', x); g.firstChild.setAttribute('x2', x); g.lastChild.setAttribute('cx', x); g.lastChild.setAttribute('cy', s.y(best.v));
+  box.querySelector('span').textContent = `${val(best.e)}, ${day(best.t)}`;
+}
+
+// Sauvegarde : un fichier avec tout l'historique et les réglages. La restauration ajoute ce qui manque, sans rien effacer.
+function drawSaved() {
+  const n = st.saved ? hist.filter(e => e.i > st.saved).length : hist.length;
+  $('sv').textContent = `${st.saved ? `Dernière sauvegarde ${hour(st.saved)}` : 'Aucune sauvegarde pour le moment'}. ${n ? `${n} calcul${n > 1 ? 's' : ''} à sauvegarder.` : 'Tout est sauvegardé.'} Le téléphone garde les 10 000 derniers calculs.`;
+  $('bk').disabled = !hist.length;
+}
+async function backup() {
+  record(); const d = new Date(), p = x => String(x).padStart(2, '0'), at = ++uid > Date.now() ? uid : uid = Date.now();
+  const f = new File([JSON.stringify({ app: 'doz-react', format: 1, at, state: { ...st, chr: null, plan: null, next: '' }, hist })], `doz-react-sauvegarde-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`, { type: 'application/json' });
+  deliver([f], () => { st.saved = at; save(); drawSaved(); });
+}
+// N'accepte que des lignes complètes et chiffrées : un fichier abîmé ne doit pas entrer dans l'historique.
+const NEED = { d: ['ml', 's', 'c', 'F', 'v'], p: ['C', 'F', 'v'], m: ['F', 'v'], l: ['f', 'c', 'F', 'v'] }, EXTRA = { m: ['lo', 'hi'], l: ['r'] };
+function clean(e) {
+  const fin = Number.isFinite; if (!e || !NEED[e.k] || typeof e.n !== 'string' || !e.n || !fin(e.t) || e.t <= 0 || e.t > Date.now() + DAY || !NEED[e.k].every(k => fin(e[k]) && e[k] >= 0)) return null;
+  if (e.k === 'm' && !['mV', '%'].includes(e.u) || e.k === 'l' && !ALL.includes(e.m)) return null;
+  const o = { i: fin(e.i) && e.i > 0 ? e.i : 0, t: e.t, k: e.k, n: e.n.slice(0, 80) };
+  for (const k of [...NEED[e.k], ...EXTRA[e.k] || [], 'h']) if (fin(e[k])) o[k] = e[k];
+  if (e.k === 'm') o.u = e.u; if (e.k === 'l') { o.m = e.m; o.h = e.t; }
+  return o;
+}
+async function restore(file) {
+  let o; try { o = file.size < 3e7 && JSON.parse(await file.text()); } catch {}
+  if (!o || o.app !== 'doz-react' || !Array.isArray(o.hist)) return toast('Ce fichier n’est pas une sauvegarde Doz React.', null);
+  record();
+  const sign = e => e.k === 'l' ? 'l' + e.t + e.m : [e.k, e.t, e.n, e.v].join('|'), seenKeys = new Set(hist.map(sign)), ids = new Set(hist.map(e => e.i)), good = o.hist.map(clean), add = [];
+  for (const e of good) { if (!e || seenKeys.has(sign(e))) continue; seenKeys.add(sign(e)); if (!e.i || ids.has(e.i)) { do uid++; while (ids.has(uid)); e.i = uid; } ids.add(e.i); add.push(e); }
+  const bad = good.filter(e => !e).length, before = { hist, st: JSON.stringify(st) }, blank = !hist.length;
+  const total = hist.length + add.length;
+  hist = hist.concat(add).sort((a, b) => a.t - b.t); Calc.stamp(hist);
+  // Réglages repris seulement sur une app encore vide ; sinon l'écran en cours est gardé.
+  if (blank && Array.isArray(o.state?.list)) { const s = upgrade(o.state); st = { ...st, ...s, saved: Number(o.at) || 0, plan: null, chr: null, next: '', list: s.list.map(r => ({ ...reagent(''), ...r, id: Number(r.id) || ++uid, name: String(r.name ?? '') })) }; if (!st.lab || typeof st.lab !== 'object') st.lab = {}; }
+  const show = () => { seen = ''; fillAll(); commit(); drawHist(); tick(); };
+  if (!saveHist()) { hist = before.hist; st = JSON.parse(before.st); saveHist(); show(); return toast('Mémoire pleine : restauration annulée', null); }
+  show();
+  toast(`${add.length} calcul${add.length > 1 ? 's' : ''} ajouté${add.length > 1 ? 's' : ''}` + (good.length - bad - add.length ? `, ${good.length - bad - add.length} déjà présents` : '') + (bad ? `, ${bad} illisibles ignorés` : '') + (total > MAX ? '. Seuls les 10 000 plus récents sont gardés' : ''), add.length || blank ? () => { hist = before.hist; st = JSON.parse(before.st); saveHist(); show(); } : null);
 }
 const label = id => $(id).selectedOptions[0].textContent;
 async function exportAs(kind) {
@@ -402,14 +507,15 @@ async function ask() {
   if (navigator.share && !framed) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); toast('Résumé copié. Collez-le dans votre IA.', null); } catch { toast('Le partage n’est pas possible ici.', null); }
 }
-async function deliver(files) {
+async function deliver(files, done = () => {}) {
   if (navigator.canShare?.({ files })) {
-    try { await navigator.share({ files }); } catch (e) {
+    try { await navigator.share({ files }); done(); } catch (e) {
       // iOS refuse le partage si la préparation a été trop longue : il faut un nouveau toucher.
-      if (e.name !== 'AbortError') toast('Fichier prêt', () => deliver(files), 'Partager'); }
+      if (e.name !== 'AbortError') toast('Fichier prêt', () => deliver(files, done), 'Partager'); }
     return;
   }
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
+  done();
 }
 
 let back, timer;
@@ -419,13 +525,23 @@ function toast(msg, before, action = 'Annuler', ms = 8000) { back = before; $('u
 const undoList = () => { const s = JSON.stringify(st.list); return () => { st.list = JSON.parse(s); commit(); }; };
 const commit = () => { save(); draw(); };
 
-$('list').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return;
+$('list').addEventListener('input', e => { const k = e.target.dataset.k, i = e.target.dataset.i;
+  if (i && st.chr) { st.chr.rows[i].ml = e.target.value; save(); chrSum(); }
+  if (!k) return;
   const r = find(e.target); r[k] = e.target.value;
   if (k === 'ml' || k === 's') r.at = Date.now();
   if (k === 'ml' || k === 's' || k === 'c') r.dirty = Date.now();
   save(); update(); });
-$('list').addEventListener('click', e => { if (!e.target.matches('.del')) return;
-  record(); const r = find(e.target), b = undoList(); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, b); });
+// Le chronomètre réagit dès que le doigt touche l'écran ; « click » ne sert qu'au clavier et à VoiceOver.
+let touched = 0;
+$('list').addEventListener('pointerdown', e => { if (e.button || !e.target.closest('.go')) return; e.preventDefault(); touched = Date.now(); press(); });
+$('list').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.matches('.go')) { if (Date.now() - touched > 1000) press(); return; }
+  if (b.matches('.tm')) { const id = find(b).id; st.chr = st.chr?.id === id ? null : { id, start: 0, rows: [] }; save(); return drawChr(); }
+  if (b.dataset.rm) { st.chr.rows.splice(b.dataset.rm, 1); save(); return drawChr(); }
+  if (b.matches('.use')) return usePool();
+  if (!b.matches('.del')) return;
+  record(); const r = find(b), undo = undoList(); st.list = st.list.filter(x => x !== r); commit(); toast(`${r.name || 'Réactif'} supprimé`, undo); });
 document.addEventListener('focusin', e => { if (e.target.inputMode === 'decimal') setTimeout(() => e.target.select?.(), 0); });
 $('F').oninput = e => { st.F = e.target.value; st.fAt = Date.now(); save(); update(); };
 $('next').oninput = e => { st.next = e.target.value; save(); drawPlan(); };
@@ -472,17 +588,20 @@ $('nav').onclick = () => { record(); view($('hist').hidden); };
 $('flt').onchange = $('per').onchange = () => { shown = 200; drawHist(); };
 $('more').onclick = () => { shown += 200; drawHist(); };
 $('ask').onclick = ask;
+$('curves').ontoggle = () => drawCurves();
+$('cv').onpointerdown = $('cv').onpointermove = point;
+$('bk').onclick = backup; $('rs').onclick = () => $('rf').click();
+$('rf').onchange = async e => { const f = e.target.files[0]; if (f) await restore(f); e.target.value = ''; };
 $('exp').onclick = e => { if (e.target.dataset.x) exportAs(e.target.dataset.x); };
 $('rows').onclick = e => { const i = Number(e.target.dataset.i); if (!i) return;
   const x = hist.find(h => h.i === i); hist = hist.filter(h => h !== x); saveHist(); drawHist(); seen = '';
   toast('Calcul supprimé', () => { hist = hist.concat(x).sort((a, b) => a.t - b.t); saveHist(); drawHist(); }); };
 
-for (const k of ['F', 'C', 'next']) $(k).value = st[k];
-$('plan').open = !!active();
-fillLab();
+function fillAll() { for (const k of ['F', 'C', 'next', 'ORP', 'dol', 'lo', 'hi']) $(k).value = st[k]; fillLab(); }
+fillAll(); $('plan').open = !!active();
 save(); draw(); record(); calm(); tick();
 
-const framed = self !== top; $('exp').hidden = framed;
+const framed = self !== top; $('exp').hidden = $('bkp').hidden = framed;
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 $('inst').hidden = framed || standalone || !/iPhone|iPad/.test(navigator.userAgent);
 if (!framed) { const sw = navigator.serviceWorker, had = sw?.controller;
