@@ -127,17 +127,26 @@ function study() {
   const F = num(st.F), now = Date.now(), key = [hist.length, hist.at(-1)?.i, F, new Date(now).getHours()].join();
   if (key === seen) return; seen = key; brain = new Map();
   for (const r of st.list) { const n = r.name.trim(), x = Learn.reagent(hist.filter(e => e.k === 'd' && e.n === n), pos(F) ? F : 0, now); if (x) brain.set(n, x); }
-  tips = ['Cu', 'Co'].flatMap(m => Learn.best(labPoints(m)).map(t => ({ ...t, m })));
+  tips = ['S', 'Cu', 'Co', 'CaO', 'MgO'].flatMap(m => Learn.best(labPoints(m)).map(t => ({ ...t, m })));
 }
 
 // Laboratoire : teneurs Cu et Co d'une tournée, récupération, et lien avec les doses.
 const hh = t => String(new Date(t).getHours()).padStart(2, '0') + 'h00';
+const METALS = ['Cu', 'Co'], GANGUE = ['CaO', 'MgO'], ALL = [...METALS, ...GANGUE];
+// Sélectivité d'une tournée : récupération Cu moins la part de dolomite entraînée au concentré.
+// MgO suit mieux la dolomite que CaO (la calcite apporte aussi du CaO) : il sert dès qu'il est aussi souvent analysé.
+function selectivity() {
+  const at = m => new Map(hist.filter(e => e.k === 'l' && e.m === m).map(e => [e.t, e])), cu = at('Cu'), ca = at('CaO'), mg = at('MgO');
+  const g = mg.size && mg.size >= ca.size ? mg : ca, by = g === mg ? 'MgO' : 'CaO';
+  return [...cu.values()].filter(e => g.has(e.t)).map(e => ({ ...e, by, g: g.get(e.t), v: e.v + g.get(e.t).v - 100 }));
+}
 function labPoints(m) {
   const hours = Calc.rounds(hist), doses = new Map();
   for (const e of hist) if (e.k === 'd') { const t = hours.get(e); if (!doses.has(t)) doses.set(t, {}); doses.get(t)[e.n] = e.v; }
-  return hist.filter(e => e.k === 'l' && e.m === m && doses.has(e.t)).map(e => ({ f: e.f, F: e.F, R: e.v, doses: doses.get(e.t) }));
+  return (m === 'S' ? selectivity() : hist.filter(e => e.k === 'l' && e.m === m)).filter(e => doses.has(e.t)).map(e => ({ t: e.t, e, g: e.g?.f, f: e.f, F: e.F, R: e.v, doses: doses.get(e.t) }));
 }
 function analyse(m) {
+  if (GANGUE.includes(m)) return analyseGangue(m);
   const [f, c, r] = ['f', 'c', 'r'].map(k => num(st.lab[m + k])), t = Number(st.lab.t);
   if (f === null && c === null && r === null) return { empty: true };
   if ([f, c, r].some(v => v !== null && (!pos(v) || v > 100))) return { bad: 'les teneurs doivent être entre 0 et 100 %.' };
@@ -149,6 +158,19 @@ function analyse(m) {
   const v = Calc.recoveryByPull(f, c, p.v);
   return v > 100 ? { bad: 'la récupération dépasse 100 %. Vérifiez les teneurs et le mass pull.' } : { f, c, v };
 }
+function analyseGangue(m) {
+  const f = num(st.lab[m + 'f']), c = num(st.lab[m + 'c']), t = Number(st.lab.t);
+  if (f === null && c === null) return { empty: true };
+  if ([f, c].some(v => v !== null && (!pos(v) || v > 100))) return { bad: 'les teneurs doivent être entre 0 et 100 %.' };
+  if (f === null || c === null) return { bad: 'il manque la teneur ' + (f === null ? 'de l’alimentation.' : 'du concentré.') };
+  // Mass pull mesuré, sinon déduit des trois teneurs Cu (saisies, ou déjà enregistrées pour cette heure).
+  const hours = Calc.rounds(hist), p = hist.filter(e => e.k === 'p' && hours.get(e) === t).at(-1), cu = analyse('Cu');
+  const q = cu.r ? cu : hist.find(e => e.k === 'l' && e.m === 'Cu' && e.t === t && e.r);
+  const pull = p ? p.v : q ? Calc.pullByGrades(q.f, q.c, q.r) : null;
+  if (pull === null) return { bad: 'il faut un mass pull pour cette heure, ou les trois teneurs Cu.' };
+  const v = Calc.depression(f, c, pull);
+  return v < 0 ? { bad: `le concentré contiendrait plus de ${m} que l’alimentation. Vérifiez les teneurs et le mass pull.` } : { f, c, v, gangue: true };
+}
 let slots = null;
 function lab() {
   const hours = Calc.rounds(hist), now = Date.now(), done = new Set(hist.filter(e => e.k === 'l').map(e => e.t));
@@ -158,24 +180,31 @@ function lab() {
   if (!ts.includes(Number(st.lab.t))) st.lab.t = '';
   $('LT').value = st.lab.t || '';
   let good = 0, bad = 0;
-  for (const m of ['Cu', 'Co']) { const x = analyse(m), el = $(m + 'n'); el.hidden = x.empty; el.className = 'note' + (x.bad ? ' bad' : '');
-    for (const k of ['f', 'c', 'r']) { const v = num(st.lab[m + k]); $(m + k).setAttribute('aria-invalid', v !== null && (!pos(v) || v > 100)); }
-    el.textContent = x.bad ? `${m} : ${x.bad}` : x.empty ? '' : `Récupération ${m} : ${fmt(x.v)} %` + (x.r === undefined ? ' (par le mass pull)' : ''); if (x.bad) bad++; else if (!x.empty) good++; }
+  for (const m of ALL) { const x = analyse(m), el = $(m + 'n'); el.hidden = x.empty; el.className = 'note' + (x.bad ? ' bad' : '');
+    for (const k of ['f', 'c', 'r']) { if (!$(m + k)) continue; const v = num(st.lab[m + k]); $(m + k).setAttribute('aria-invalid', v !== null && (!pos(v) || v > 100)); }
+    el.textContent = x.bad ? `${m} : ${x.bad}` : x.empty ? '' : x.gangue ? `Dépression ${m} : ${fmt(x.v)} % resté dans les rejets` : `Récupération ${m} : ${fmt(x.v)} %` + (x.r === undefined ? ' (par le mass pull)' : ''); if (x.bad) bad++; else if (!x.empty) good++; }
   $('LS').disabled = !st.lab.t || !good || bad > 0;
+  const cu = analyse('Cu'), by = ['MgO', 'CaO'].find(m => analyse(m).gangue);
+  $('Sn').hidden = !(cu.v && by); if (!$('Sn').hidden) $('Sn').textContent = `Sélectivité Cu / ${by} : ${fmt(cu.v + analyse(by).v - 100)} points`;
+  const pts = labPoints('S'), b = pts.reduce((x, y) => !x || y.R > x.R ? y : x, null);
+  $('BN').hidden = pts.length < 3;
+  if (!$('BN').hidden) $('BN').lastElementChild.textContent = `${new Date(b.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} à ${hh(b.t)} : récupération Cu ${fmt(b.e.v + 100 - b.e.g.v)} %, dépression ${b.e.by} ${fmt(b.e.g.v)} %, à ${fmt(b.F)} t/h. Doses en g/t : `
+    + Object.entries(b.doses).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + '.';
   const n = done.size;
   $('LN').textContent = tips.length ? tips.slice(0, 3).map(tip).join('. ') + '. Lien observé, à confirmer par un essai.'
     : n < Learn.MINLAB ? `${n} analyses sur ${Learn.MINLAB} avant de chercher les meilleures doses.` : 'Pas encore de lien net entre les doses et la récupération.';
 }
-const tip = t => `Meilleure récupération ${t.m} vue avec ${t.name} entre ${fmt(t.low)} et ${fmt(t.high)} g/t (+${fmt(Math.round(t.gain * 10) / 10)} points)`;
+const tip = t => `${t.m === 'S' ? 'Meilleur compromis Cu / dolomite vu' : GANGUE.includes(t.m) ? `Meilleure dépression ${t.m} vue` : `Meilleure récupération ${t.m} vue`} avec ${t.name} entre ${fmt(t.low)} et ${fmt(t.high)} g/t (+${fmt(Math.round(t.gain * 10) / 10)} points)`;
 function saveLab() {
   const t = Number(st.lab.t), hours = Calc.rounds(hist), F = hist.filter(e => e.k !== 'l' && hours.get(e) === t).at(-1)?.F, before = hist, draft = st.lab; if (!F) return;
-  for (const m of ['Cu', 'Co']) { const x = analyse(m); if (x.empty || x.bad) continue;
-    hist = hist.filter(e => !(e.k === 'l' && e.t === t && e.m === m)).concat({ i: ++uid, t, k: 'l', n: 'Récupération ' + m, m, F, f: x.f, c: x.c, r: x.r, v: x.v }); }
+  const found = ALL.map(m => [m, analyse(m)]);
+  for (const [m, x] of found) { if (x.empty || x.bad) continue;
+    hist = hist.filter(e => !(e.k === 'l' && e.t === t && e.m === m)).concat({ i: ++uid, t, k: 'l', n: (x.gangue ? 'Dépression ' : 'Récupération ') + m, m, F, f: x.f, c: x.c, r: x.r, v: x.v }); }
   hist = [...hist].sort((a, b) => a.t - b.t);
   const show = d => { st.lab = d; save(); fillLab(); seen = ''; tick(); return saveHist(); };
   if (show({})) toast(`Analyse de ${hh(t)} enregistrée`, () => { hist = before; show(draft); });
 }
-const LABF = ['Cuf', 'Cuc', 'Cur', 'Cof', 'Coc', 'Cor'];
+const LABF = ['Cuf', 'Cuc', 'Cur', 'Cof', 'Coc', 'Cor', 'CaOf', 'CaOc', 'MgOf', 'MgOc'];
 const fillLab = () => LABF.forEach(k => $(k).value = st.lab[k] || '');
 function ring() {
   const d = st.list.map(r => ({ r, v: compute(r).dose })).filter(x => x.v > 0), sum = d.reduce((s, x) => s + x.v, 0);

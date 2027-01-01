@@ -7,4 +7,7 @@ Application pour iPhone, gratuite et utilisable hors ligne. Elle calcule les dos
 
 - Récupération (%) = c × (f − r) ÷ (f × (c − r)) × 100, avec les teneurs d’alimentation f, de concentré c et de rejets r
 
+- Dépression CaO ou MgO (%) = 100 − mass pull × c ÷ f
+- Sélectivité = récupération Cu + dépression − 100
+
 Les données saisies restent sur le téléphone. Après une modification, changez le numéro de `CACHE` dans `sw.js`.

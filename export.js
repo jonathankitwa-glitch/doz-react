@@ -114,7 +114,7 @@ const Export = (() => {
   function xlsx(rows) {
     const esc = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
     const str = (s, st) => `<c t="inlineStr" s="${st}"><is><t xml:space="preserve">${esc(s)}</t></is></c>`, num = (x, st) => x === undefined ? '<c/>' : `<c s="${st}"><v>${x}</v></c>`;
-    const head = ['Date', 'Heure', 'Calcul', 'Volume (mL)', 'Temps (s)', 'Concentration (g/L)', 'Concentré sec (t/h)', 'Alimentation (t/h)', 'Dose (g/t)', 'Mass pull (%)', 'Teneur alim. (%)', 'Teneur conc. (%)', 'Teneur rejets (%)', 'Récupération (%)'];
+    const head = ['Date', 'Heure', 'Calcul', 'Volume (mL)', 'Temps (s)', 'Concentration (g/L)', 'Concentré sec (t/h)', 'Alimentation (t/h)', 'Dose (g/t)', 'Mass pull (%)', 'Teneur alim. (%)', 'Teneur conc. (%)', 'Teneur rejets (%)', 'Récupération ou dépression (%)'];
     const body = rows.map(e => { const d = new Date(e.t), date = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569;
       return '<row>' + num(date, 2) + num((d.getHours() * 60 + d.getMinutes()) / 1440, 3) + str(e.n, 0) + [e.ml, e.s, e.k === 'l' ? undefined : e.c, e.C, e.F].map(x => num(x, 0)).join('')
         + num(e.k === 'd' ? e.v : undefined, 4) + num(e.k === 'p' ? e.v : undefined, 4) + (e.k === 'l' ? num(e.f, 0) + num(e.c, 0) + num(e.r, 0) + num(e.v, 4) : '') + '</row>'; }).join('');

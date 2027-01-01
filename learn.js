@@ -50,7 +50,7 @@ const Learn = (() => {
     const out = [], names = new Set(points.flatMap(p => Object.keys(p.doses)));
     for (const name of names) {
       const a = points.filter(p => p.doses[name] > 0).slice(-KEEP); if (a.length < MINLAB) continue;
-      const X = a.map(p => [p.f, p.F]), y = a.map(p => p.R), b = a.map((p, i) => ({ d: p.doses[name], e: y[i] - ridge(X, y, X[i]) })).sort((p, q) => p.d - q.d);
+      const X = a.map(p => p.g === undefined ? [p.f, p.F] : [p.f, p.F, p.g]), y = a.map(p => p.R), b = a.map((p, i) => ({ d: p.doses[name], e: y[i] - ridge(X, y, X[i]) })).sort((p, q) => p.d - q.d);
       const k = Math.floor(b.length / 3), cuts = [[0, k], [k, b.length - k], [b.length - k, b.length]];
       let top = null;
       for (const [i, j] of cuts) {

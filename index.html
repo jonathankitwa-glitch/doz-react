@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Doz React</title>
-<meta name="claude:search" content="Calculateur de doses de réactifs de flottation en grammes par tonne, à partir d'un volume en mL prélevé pendant quelques secondes, de la concentration en g/L et du tonnage alimenté. Le même écran calcule le mass pull (C / F) les teneurs du labo donnent la récupération Cu et Co, et un historique garde chaque calcul avec sa date, à exporter en PDF, image ou Excel. Un petit anneau montre la part de chaque réactif, et un modèle appris sur le téléphone signale les valeurs inhabituelles. En français, bandeau bleu cobalt, gros chiffres cuivre, pensé pour iPhone. Aussi : réactifs, dosage g/t, rendement massique.">
+<meta name="claude:search" content="Calculateur de doses de réactifs de flottation en grammes par tonne, à partir d'un volume en mL prélevé pendant quelques secondes, de la concentration en g/L et du tonnage alimenté. Le même écran calcule le mass pull (C / F) les teneurs du labo donnent la récupération Cu et Co et la dépression de la dolomite, et un historique garde chaque calcul avec sa date, à exporter en PDF, image ou Excel. Un petit anneau montre la part de chaque réactif, et un modèle appris sur le téléphone signale les valeurs inhabituelles. En français, bandeau bleu cobalt, gros chiffres cuivre, pensé pour iPhone. Aussi : réactifs, dosage g/t, rendement massique.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -72,9 +72,12 @@ details[open] summary::after{content:"−"}
 .mass{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
 .mass details{grid-column:1/-1;margin:0}
 #lab{margin-bottom:-8px}
-.labg{display:grid;grid-template-columns:30px 1fr 1fr 1fr;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
+.labg{display:grid;grid-template-columns:38px 1fr 1fr 1fr;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
 .labg b{color:var(--ink);font-size:16px}
 .labg input{width:100%;height:48px;padding:0 8px;border:1.5px solid var(--line);border-radius:11px;background:var(--field);color:var(--ink);font-size:18px;font-weight:600}
+#lab .note{margin-top:5px}
+#Sn{color:var(--ink);font-weight:600}
+#BN{margin-top:14px}
 .mass>.note{grid-column:1/-1;margin:0}
 #hist .act{align-items:end}
 #hist .f{flex:1}
@@ -106,15 +109,18 @@ h2+.row{border-radius:14px 14px 0 0}
     <label class="f" for="C">Concentré sec C (t/h)<input id="C" inputmode="decimal" autocomplete="off"></label>
     <div class="out"><div>Mass pull (C / F)</div><div class="dose" id="mp" aria-live="polite"></div></div>
     <p class="note" id="mpn"></p>
-    <details id="lab"><summary>Teneurs et récupération (labo)</summary>
+    <details id="lab"><summary>Labo : récupération et dolomite</summary>
       <label class="f" for="LT">Heure de l'échantillon<select id="LT"></select></label>
       <div class="labg">
         <span></span><span>Alim. (%)</span><span>Conc. (%)</span><span>Rejets (%)</span>
         <b>Cu</b><input id="Cuf" aria-label="Teneur Cu alimentation"><input id="Cuc" aria-label="Teneur Cu concentré"><input id="Cur" aria-label="Teneur Cu rejets">
         <b>Co</b><input id="Cof" aria-label="Teneur Co alimentation"><input id="Coc" aria-label="Teneur Co concentré"><input id="Cor" aria-label="Teneur Co rejets">
+        <b>CaO</b><input id="CaOf" aria-label="Teneur CaO alimentation"><input id="CaOc" aria-label="Teneur CaO concentré"><span></span>
+        <b>MgO</b><input id="MgOf" aria-label="Teneur MgO alimentation"><input id="MgOc" aria-label="Teneur MgO concentré"><span></span>
       </div>
-      <p class="note" id="Cun"></p><p class="note" id="Con"></p>
+      <p class="note" id="Cun"></p><p class="note" id="Con"></p><p class="note" id="CaOn"></p><p class="note" id="MgOn"></p><p class="note" id="Sn"></p>
       <button class="btn more" id="LS">Enregistrer l'analyse</button>
+      <div id="BN" hidden><b>Meilleur compromis vu</b><p class="note"></p></div>
       <p class="note" id="LN"></p>
     </details>
   </section>

@@ -18,6 +18,11 @@ const Calc = {
   // Sans teneur des rejets : par le mass pull (%).
   recoveryByPull(f, c, pull) { return pull * c / f; },
 
+  // Mass pull (%) déduit des teneurs, quand le concentré n'a pas été pesé.
+  pullByGrades(f, c, r) { return (f - r) / (c - r) * 100; },
+  // Dépression (%) : part de CaO ou MgO de l'alimentation restée dans les rejets.
+  depression(f, c, pull) { return 100 - pull * c / f; },
+
   // Regroupe les calculs en tournées : une pause de plus de 30 min, ou 45 min écoulées, en ouvre une autre.
   // Rend pour chaque calcul l'heure ronde la plus proche du début de sa tournée.
   rounds(hist) {
@@ -54,6 +59,11 @@ const Calc = {
     if (q && now - q.t < 24 * H && p.length >= 3) out.push([1, `Mass pull : ${fmt(q.v)} %, moyenne sur 7 jours ${fmt(mean(p))} %`]);
     const top = latest.sort((a, b) => b.v * b.F - a.v * a.F)[0];
     if (top) { const kg = top.v * top.F / 1000; out.push([0, `${top.n} : ${fmt(kg)} kg/h au dernier débit, soit ${fmt(kg * 24 / 1000)} t en 24 h`]); }
+    for (const m of ['CaO', 'MgO']) {
+      const a = hist.filter(e => e.k === 'l' && e.m === m).slice(-11), e = a.pop(); if (!e || a.length < 3 || now - e.t > 48 * H) continue;
+      const u = mean(a.map(x => ({ v: x.c }))), g = gap(e.c, u);
+      if (Math.abs(g) >= 15) out.push([2, `${m} dans le concentré : ${fmt(e.c)} %, ${side(g)} de la moyenne des dernières analyses (${fmt(u)} %)`]);
+    }
     const z = hist.filter(e => e.k !== 'l').at(-1);
     if (z && now - z.t > 2 * H) out.push([2, now - z.t < 48 * H ? `Dernière mesure il y a ${Math.floor((now - z.t) / H)} h` : `Dernière mesure il y a ${Math.floor((now - z.t) / H / 24)} jours`]);
     return out.sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
