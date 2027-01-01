@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Doz React</title>
+<meta name="claude:search" content="Calculateur de doses de réactifs de flottation en grammes par tonne, à partir d'un volume en mL prélevé pendant quelques secondes, de la concentration en g/L et du tonnage alimenté. Le même écran calcule le mass pull (C / F). En français, bandeau bleu cobalt, gros chiffres cuivre, pensé pour iPhone. Aussi : réactifs, dosage g/t, rendement massique.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Doz React">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b3a8f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light;--bg:#eceef2;--card:#fff;--ink:#10182b;--mute:#566078;--line:#bcc4d3;--field:#f7f8fb;--band:#0b3a8f;--dose:#a8400c;--bad:#b3131b}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c111d;--card:#182034;--ink:#f0f3fa;--mute:#a9b3c9;--line:#47536f;--field:#0f1626;--band:#0a2c6d;--dose:#ff9a62;--bad:#ff8c8c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0c111d;--card:#182034;--ink:#f0f3fa;--mute:#a9b3c9;--line:#47536f;--field:#0f1626;--band:#0a2c6d;--dose:#ff9a62;--bad:#ff8c8c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+header,main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+header>*,main>*{max-width:620px;margin-inline:auto}
+header{background:var(--band);color:#fff;padding-top:calc(12px + env(safe-area-inset-top));padding-bottom:16px}
+h1{font-size:17px;margin:0;font-weight:700}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #ff9a62;outline-offset:2px}
+.feed{display:block;margin-top:12px;font-size:15px}
+.val{display:flex;align-items:baseline;gap:8px}
+#F{width:100%;max-width:190px;border:0;border-bottom:2px solid #fff9;border-radius:0;background:none;color:#fff;font-size:46px;line-height:1.1;font-weight:700;padding:0}
+#F[aria-invalid=true]{border-color:#ffb3b3}
+.ask button{min-height:48px;padding:0 14px;border:1.5px solid #fff9;border-radius:12px;background:none;color:#fff;font-weight:600}
+.ask{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;min-height:24px;font-size:15px}
+.ask button{background:#fff;color:#0b3a8f;border:0;flex:none}
+main{padding-top:14px;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
+.head{display:flex;justify-content:space-between;align-items:start;gap:10px}
+.name{flex:1;font-size:18px;font-weight:700;border:0;background:none;padding:6px 0;text-overflow:ellipsis}
+.out{text-align:right;flex:none}
+.dose{font-size:34px;line-height:1.1;font-weight:700;color:var(--dose)}
+.dose small{font-size:16px}
+.grid{display:grid;grid-template-columns:1fr .8fr 1.1fr;align-items:end;gap:8px;margin-top:8px}
+.f{display:block;font-size:14px;color:var(--mute)}
+.f input{display:block;width:100%;height:52px;margin-top:3px;padding:0 12px;border:1.5px solid var(--line);border-radius:11px;background:var(--field);color:var(--ink);font-size:21px;font-weight:600}
+input[aria-invalid=true]{border-color:var(--bad)}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.note.bad{color:var(--bad);font-weight:600}
+details{margin-top:6px}
+summary{min-height:44px;display:flex;align-items:center;color:var(--mute);font-size:15px;cursor:pointer}
+summary::after{content:"+";margin-left:auto;font-size:22px;padding-right:4px}
+details[open] summary::after{content:"−"}
+.act{display:flex;gap:10px}
+.btn{flex:1;min-height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-weight:600}
+.del{color:var(--bad);width:100%;margin-top:12px}
+.mass{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.mass .note{grid-column:1/-1;margin:0}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:588px;margin:auto;background:#10182b;color:#fff;border:1px solid #47536f;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between}
+#toast button{min-height:44px;border:0;background:none;color:#ff9a62;font-weight:700;padding:0 12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Doz React</h1>
+  <label class="feed" for="F">Tonnage alimenté, total des 2 broyeurs<span class="val"><input id="F" inputmode="decimal" autocomplete="off"><span>t/h</span></span></label>
+  <div class="ask"><span id="askT" role="status"></span><button id="ok">Oui, confirmer</button></div>
+</header>
+<main>
+  <p class="card" id="inst" hidden>Pour l'installer : touchez Partager, puis « Sur l'écran d'accueil ». Ouvrez-la ensuite depuis l'icône avant de saisir vos données.</p>
+  <section class="card mass">
+    <label class="f" for="C">Concentré sec C (t/h)<input id="C" inputmode="decimal" autocomplete="off"></label>
+    <div class="out"><div>Mass pull (C / F)</div><div class="dose" id="mp" aria-live="polite"></div></div>
+    <p class="note" id="mpn"></p>
+  </section>
+  <section id="doses">
+    <div id="list"></div>
+    <div class="act"><button class="btn" id="add">Ajouter un réactif</button><button class="btn" id="clr">Nouvelle tournée</button></div>
+    <p class="note">« Nouvelle tournée » efface seulement les volumes. Tout le reste est mémorisé sur ce téléphone.</p>
+  </section>
+</main>
+<div id="toast" role="status" hidden><span></span><button id="undo">Annuler</button></div>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

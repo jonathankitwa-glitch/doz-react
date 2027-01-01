@@ -1,0 +1,8 @@
+# Doz React
+
+Application pour iPhone, gratuite et utilisable hors ligne. Elle calcule les doses de réactifs de flottation en g/t et le mass pull.
+
+- Dose (g/t) = volume (mL) ÷ temps (s) × 3,6 × concentration (g/L) ÷ tonnage alimenté (t/h)
+- Mass pull (%) = concentré sec (t/h) ÷ tonnage alimenté (t/h) × 100
+
+Les données saisies restent sur le téléphone. Après une modification, changez le numéro de `CACHE` dans `sw.js`.
